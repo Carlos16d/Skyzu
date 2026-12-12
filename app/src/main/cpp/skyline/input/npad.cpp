@@ -7,10 +7,10 @@
 namespace skyline::input {
     NpadManager::NpadManager(const DeviceState &state, input::HidSharedMemory *hid) : state(state), npads
         {NpadDevice{*this, hid->npad[0], NpadId::Player1}, {*this, hid->npad[1], NpadId::Player2},
-         {*this, hid->npad[2], NpadId::Player3}, {*this, hid->npad[3], NpadId::Player4},
-         {*this, hid->npad[4], NpadId::Player5}, {*this, hid->npad[5], NpadId::Player6},
-         {*this, hid->npad[6], NpadId::Player7}, {*this, hid->npad[7], NpadId::Player8},
-         {*this, hid->npad[8], NpadId::Handheld}, {*this, hid->npad[9], NpadId::Unknown},
+         NpadDevice{*this, hid->npad[2], NpadId::Player3}, {*this, hid->npad[3], NpadId::Player4},
+         NpadDevice{*this, hid->npad[4], NpadId::Player5}, {*this, hid->npad[5], NpadId::Player6},
+         NpadDevice{*this, hid->npad[6], NpadId::Player7}, {*this, hid->npad[7], NpadId::Player8},
+         NpadDevice{*this, hid->npad[8], NpadId::Handheld}, {*this, hid->npad[9], NpadId::Unknown},
         } { Activate(); /* NPads are activated by default, certain homebrew is reliant on this behavior */ }
 
     void NpadManager::Update() {
@@ -67,38 +67,31 @@ namespace skyline::input {
             }
         }
 
-        // Some games don't accept the style of the controller that is connected (Pokémon Let's Go only accepts the handheld and Joy-Cons, not a Pro Controller),
-        // so the controllers that no player took are presented as the closest style that the game does support: handheld first, then a single Joy-Con
+        // If a game does not support Pro Controller, the only permitted fallback is
+        // Handheld. Never expose a single physical controller as a Joy-Con: doing so
+        // can make games show an extra or incorrect controller configuration.
         auto isFree{[this](NpadDevice &device) { return !ranges::any_of(controllers, [&](auto &controller) { return controller.device == &device; }); }};
         for (auto &controller : controllers) {
             if (controller.device || !controller.available || controller.type != NpadControllerType::ProController)
                 continue;
 
-            for (auto fallbackType : {NpadControllerType::Handheld, NpadControllerType::JoyconRight, NpadControllerType::JoyconLeft}) {
-                bool supported{(fallbackType == NpadControllerType::Handheld && styles.joyconHandheld) ||
-                               (fallbackType == NpadControllerType::JoyconRight && styles.joyconRight) ||
-                               (fallbackType == NpadControllerType::JoyconLeft && styles.joyconLeft)};
-                if (!supported)
+            if (!styles.joyconHandheld)
+                continue;
+
+            for (auto &id : supportedIds) {
+                if (id != NpadId::Handheld || !IsNpadIdValid(id))
                     continue;
 
-                for (auto &id : supportedIds) {
-                    if (id == NpadId::Unknown || !IsNpadIdValid(id) || (id == NpadId::Handheld) != (fallbackType == NpadControllerType::Handheld))
-                        continue;
+                auto &device{at(id)};
+                if (!isFree(device))
+                    continue;
 
-                    auto &device{at(id)};
-                    if (!isFree(device))
-                        continue;
-
-                    device.Connect(fallbackType);
-                    device.index = static_cast<i8>(&controller - controllers.data());
-                    device.partnerIndex = -1;
-                    controller.device = &device;
-                    LOGI("The game doesn't support the style of controller {}, it was presented as a different one instead (type: {})", device.index, static_cast<u32>(fallbackType));
-                    break;
-                }
-
-                if (controller.device)
-                    break;
+                device.Connect(NpadControllerType::Handheld);
+                device.index = static_cast<i8>(&controller - controllers.data());
+                device.partnerIndex = -1;
+                controller.device = &device;
+                LOGI("The game does not support Pro Controller; presenting it as Handheld");
+                break;
             }
         }
 
