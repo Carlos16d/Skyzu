@@ -14,14 +14,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # AQUI ESTÁ A CORREÇÃO: Aceita as licenças e instala o NDK 29 exato
-      - name: Accept Licenses and Install NDK
+      # CORREÇÃO: Usa o SDK já instalado no runner e força a licença e o NDK
+      - name: Install NDK and Accept Licenses
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "ndk;29.0.14033849"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14033849"
 
       - name: Restore CCache
         uses: hendrikmuhs/ccache-action@v1.2
