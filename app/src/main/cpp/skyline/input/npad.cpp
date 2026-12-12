@@ -29,7 +29,7 @@ namespace skyline::input {
             auto &device{at(id)};
 
             for (auto &controller : controllers) {
-                if (controller.device)
+                if (controller.device || !controller.available)
                     continue;
 
                 NpadStyleSet style{};
@@ -71,7 +71,7 @@ namespace skyline::input {
         // so the controllers that no player took are presented as the closest style that the game does support: handheld first, then a single Joy-Con
         auto isFree{[this](NpadDevice &device) { return !ranges::any_of(controllers, [&](auto &controller) { return controller.device == &device; }); }};
         for (auto &controller : controllers) {
-            if (controller.device || controller.type != NpadControllerType::ProController)
+            if (controller.device || !controller.available || controller.type != NpadControllerType::ProController)
                 continue;
 
             for (auto fallbackType : {NpadControllerType::Handheld, NpadControllerType::JoyconRight, NpadControllerType::JoyconLeft}) {

@@ -140,7 +140,7 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         // Secondary slots are exposed to the Switch only while an Android input device mapped
         // to that slot is actually connected. This prevents stale Player 2..8 profiles from
         // becoming ghost Joy-Cons when a game asks for a fallback style.
-        val connectedDescriptors = InputDevice.getDeviceIds().mapNotNull { deviceId ->
+        val connectedDescriptors = InputDevice.getDeviceIds().asSequence().mapNotNull { deviceId ->
             InputDevice.getDevice(deviceId)?.takeUnless { it.isVirtual }?.descriptor
         }.toSet()
         val hasConnectedInput = controller.id == 0 || inputManager.eventMap.any { (host, guest) ->
