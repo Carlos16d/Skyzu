@@ -32,7 +32,7 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
          * @param partnerIndex The index of a partner Joy-Con if there is one
          * @note This is blocking and will stall till input has been initialized on the guest
          */
-        external fun setController(index : Int, type : Int, partnerIndex : Int = -1)
+        external fun setController(index : Int, type : Int, partnerIndex : Int = -1, available : Boolean = true)
 
         /**
          * This flushes the controller updates on the guest
@@ -136,6 +136,17 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
      * Sets a controller from [InputManager] on the guest, [updateControllers] has to be called afterwards for it to take effect
      */
     private fun setGuestController(controller : Controller) {
+        // Slot 0 is the console's primary/handheld controller (also used by the on-screen pad).
+        // Secondary slots are exposed to the Switch only while an Android input device mapped
+        // to that slot is actually connected. This prevents stale Player 2..8 profiles from
+        // becoming ghost Joy-Cons when a game asks for a fallback style.
+        val connectedDescriptors = InputDevice.getDeviceIds().mapNotNull { deviceId ->
+            InputDevice.getDevice(deviceId)?.takeUnless { it.isVirtual }?.descriptor
+        }.toSet()
+        val hasConnectedInput = controller.id == 0 || inputManager.eventMap.any { (host, guest) ->
+            guest?.id == controller.id && host != null && connectedDescriptors.contains(host.descriptor)
+        }
+
         val type = when (controller.type) {
             ControllerType.None -> throw IllegalArgumentException()
             ControllerType.HandheldProController -> if (emulationSettings.isDocked) ControllerType.ProController.id else ControllerType.HandheldProController.id
@@ -148,7 +159,7 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
             else -> null
         }
 
-        setController(controller.id, type, partnerIndex ?: -1)
+        setController(controller.id, type, partnerIndex ?: -1, hasConnectedInput)
     }
 
     fun initialiseMotionSensors(context : Context) {

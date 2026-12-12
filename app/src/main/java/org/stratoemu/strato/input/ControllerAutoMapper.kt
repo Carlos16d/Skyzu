@@ -99,23 +99,34 @@ object ControllerAutoMapper {
     fun hasMapping(inputManager : InputManager, descriptor : String) : Boolean = inputManager.eventMap.keys.any { it?.descriptor == descriptor }
 
     /**
-     * Maps every connected gamepad that doesn't have a mapping yet, and saves the result
+     * Maps connected gamepads and fills missing standard events without replacing existing manual choices.
      *
      * @return What happened with each gamepad that was mapped
      */
     fun autoMapConnected(inputManager : InputManager, layout : FaceLayout) : List<Result> {
         val results = mutableListOf<Result>()
+        var changed = false
         for (device in connectedGamepads()) {
-            if (hasMapping(inputManager, device.descriptor))
-                continue
-
-            autoMap(inputManager, device, layout)?.let { results.add(it) }
+            val oldSize = inputManager.eventMap.size
+            autoMap(inputManager, device, layout, preserveExisting = true)?.let {
+                results.add(it)
+                changed = changed || it.activated || inputManager.eventMap.size != oldSize
+            }
         }
 
-        if (results.isNotEmpty())
+        if (changed)
             inputManager.syncFile()
         return results
     }
+
+    /**
+     * Returns the player slots that have events mapped from this Android input device.
+     * A device may have more than one slot only when the user explicitly configured it that way.
+     */
+    fun mappedControllerIds(inputManager : InputManager, descriptor : String) : Set<Int> =
+        inputManager.eventMap.entries.mapNotNull { (host, guest) ->
+            if (host?.descriptor == descriptor) guest?.id else null
+        }.toSet()
 
     /**
      * Maps a gamepad to a guest controller
@@ -124,14 +135,28 @@ object ControllerAutoMapper {
      * @return null if there is no controller left for the gamepad
      * @note The caller is responsible for saving the changes with [InputManager.syncFile]
      */
-    fun autoMap(inputManager : InputManager, device : InputDevice, layout : FaceLayout, controllerId : Int? = null) : Result? {
+    fun autoMap(
+        inputManager : InputManager,
+        device : InputDevice,
+        layout : FaceLayout,
+        controllerId : Int? = null,
+        preserveExisting : Boolean = false
+    ) : Result? {
         val descriptor = device.descriptor
+        val existingIds = mappedControllerIds(inputManager, descriptor)
+        if (preserveExisting && existingIds.size > 1)
+            return null
 
         val id : Int
         if (controllerId != null) {
             id = controllerId
-            // The user asked for this, so whatever was mapped to this controller or came from this gamepad is replaced
-            inputManager.eventMap.entries.removeAll { (host, guest) -> guest?.id == id || host?.descriptor == descriptor }
+            // The manual Auto-map action intentionally replaces this slot's old mapping.
+            if (!preserveExisting)
+                inputManager.eventMap.entries.removeAll { (host, guest) -> guest?.id == id || host?.descriptor == descriptor }
+        } else if (preserveExisting && existingIds.size == 1) {
+            // Complete a partial map in its existing player slot instead of silently skipping it
+            // or moving the controller to another player.
+            id = existingIds.single()
         } else {
             val activeDescriptors = connectedGamepads().map { it.descriptor }.toSet() - descriptor
             id = pickController(inputManager.controllers, inputManager.eventMap, activeDescriptors) ?: return null
@@ -148,7 +173,7 @@ object ControllerAutoMapper {
             activated = true
         }
 
-        writeMapping(inputManager.eventMap, device.descriptor, device.vendorId, AxisInfo(device), id, inputManager.controllers[id]!!.type, layout)
+        writeMapping(inputManager.eventMap, device.descriptor, device.vendorId, AxisInfo(device), id, inputManager.controllers[id]!!.type, layout, preserveExisting)
         return Result(id, activated)
     }
 
@@ -202,33 +227,48 @@ object ControllerAutoMapper {
     /**
      * Writes the events of the gamepad to the event map, they are the same as the ones that the controller setup would create
      */
-    internal fun writeMapping(eventMap : MutableMap<HostEvent?, GuestEvent?>, descriptor : String, vendor : Int, axes : AxisInfo, id : Int, type : ControllerType, layout : FaceLayout) {
+    internal fun writeMapping(
+        eventMap : MutableMap<HostEvent?, GuestEvent?>,
+        descriptor : String,
+        vendor : Int,
+        axes : AxisInfo,
+        id : Int,
+        type : ControllerType,
+        layout : FaceLayout,
+        preserveExisting : Boolean = false
+    ) {
+        fun put(host : HostEvent, guest : GuestEvent) {
+            // Automatic plug-and-play fills gaps but never overwrites a user's manual choice.
+            if (!preserveExisting || eventMap[host] == null)
+                eventMap[host] = guest
+        }
+
         fun supports(button : ButtonId) = type.buttons.contains(button)
 
         fun key(keyCode : Int, button : ButtonId) {
             if (supports(button))
-                eventMap[KeyHostEvent(descriptor, keyCode)] = ButtonGuestEvent(id, button)
+                put(KeyHostEvent(descriptor, keyCode), ButtonGuestEvent(id, button))
         }
 
         fun axisButton(axis : Int, polarity : Boolean, button : ButtonId) {
             if (supports(button))
-                eventMap[MotionHostEvent(descriptor, axis, polarity)] = ButtonGuestEvent(id, button, PressThreshold)
+                put(MotionHostEvent(descriptor, axis, polarity), ButtonGuestEvent(id, button, PressThreshold))
         }
 
         fun stickButton(keyCode : Int, stick : StickId) {
             if (type.sticks.contains(stick))
-                eventMap[KeyHostEvent(descriptor, keyCode)] = ButtonGuestEvent(id, stick.button)
+                put(KeyHostEvent(descriptor, keyCode), ButtonGuestEvent(id, stick.button))
         }
 
         fun stick(stick : StickId, xAxis : Int, yAxis : Int) {
             if (!type.sticks.contains(stick))
                 return
 
-            eventMap[MotionHostEvent(descriptor, xAxis, true)] = AxisGuestEvent(id, stick.xAxis, true)
-            eventMap[MotionHostEvent(descriptor, xAxis, false)] = AxisGuestEvent(id, stick.xAxis, false)
+            put(MotionHostEvent(descriptor, xAxis, true), AxisGuestEvent(id, stick.xAxis, true))
+            put(MotionHostEvent(descriptor, xAxis, false), AxisGuestEvent(id, stick.xAxis, false))
             // Android has the Y axis pointing down, so pushing the stick up (the negative values) is the positive direction on the guest
-            eventMap[MotionHostEvent(descriptor, yAxis, false)] = AxisGuestEvent(id, stick.yAxis, true)
-            eventMap[MotionHostEvent(descriptor, yAxis, true)] = AxisGuestEvent(id, stick.yAxis, false)
+            put(MotionHostEvent(descriptor, yAxis, false), AxisGuestEvent(id, stick.yAxis, true))
+            put(MotionHostEvent(descriptor, yAxis, true), AxisGuestEvent(id, stick.yAxis, false))
         }
 
         // Face buttons

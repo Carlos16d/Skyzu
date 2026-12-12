@@ -147,31 +147,50 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
     /**
      * This is what makes a gamepad work as soon as it is plugged in: it is mapped by [ControllerAutoMapper] if it has no mapping yet, and the on-screen controls are hidden or shown to match
      */
+    /** Player slots associated with each Android device, retained so a disconnect can update native HID state. */
+    private val mappedControllersByDevice = mutableMapOf<Int, Set<Int>>()
+
     private val inputDeviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId : Int) {
-            val device = InputDevice.getDevice(deviceId)
-            if (device == null || !ControllerAutoMapper.isGamepad(device))
-                return
+        override fun onInputDeviceAdded(deviceId : Int) = refreshInputDevice(deviceId)
 
-            if (appSettings.autoMapControllers && !ControllerAutoMapper.hasMapping(inputManager, device.descriptor)) {
-                val result = ControllerAutoMapper.autoMap(inputManager, device, ControllerAutoMapper.FaceLayout.fromValue(appSettings.controllerFaceLayout))
-                if (result != null) {
-                    inputManager.syncFile()
+        override fun onInputDeviceChanged(deviceId : Int) = refreshInputDevice(deviceId)
 
-                    // A controller that was turned off for this gamepad has to be set on the guest too
-                    if (result.activated && controllersInitialized)
-                        inputHandler.initializeController(result.controllerId)
-
-                    Toast.makeText(this@EmulationActivity, getString(R.string.controller_connected, device.name, result.controllerId + 1), Toast.LENGTH_SHORT).show()
-                }
-            }
-
+        override fun onInputDeviceRemoved(deviceId : Int) {
+            val controllerIds = mappedControllersByDevice.remove(deviceId).orEmpty()
+            if (controllersInitialized)
+                controllerIds.forEach(inputHandler::initializeController)
             updateOnScreenControllerVisibility()
         }
+    }
 
-        override fun onInputDeviceRemoved(deviceId : Int) = updateOnScreenControllerVisibility()
+    private fun refreshInputDevice(deviceId : Int) {
+        val device = InputDevice.getDevice(deviceId) ?: return
 
-        override fun onInputDeviceChanged(deviceId : Int) {}
+        if (appSettings.autoMapControllers && ControllerAutoMapper.isGamepad(device)) {
+            val oldSize = inputManager.eventMap.size
+            val hadMapping = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor).isNotEmpty()
+            val result = ControllerAutoMapper.autoMap(
+                inputManager,
+                device,
+                ControllerAutoMapper.FaceLayout.fromValue(appSettings.controllerFaceLayout),
+                preserveExisting = true
+            )
+            if (result != null) {
+                if (inputManager.eventMap.size != oldSize || result.activated)
+                    inputManager.syncFile()
+                if (!hadMapping)
+                    Toast.makeText(this, getString(R.string.controller_connected, device.name, result.controllerId + 1), Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Also refresh manually mapped devices: a saved mapping may already exist, but the
+        // native controller still needs to be marked connected when the device is plugged in.
+        val controllerIds = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor)
+        mappedControllersByDevice[deviceId] = controllerIds
+        if (controllersInitialized)
+            controllerIds.forEach(inputHandler::initializeController)
+
+        updateOnScreenControllerVisibility()
     }
 
     private var gameSurface : Surface? = null
@@ -346,6 +365,14 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
         // The gamepads that are already connected get their mapping now, so it is there when the controllers are initialized on the guest
         if (appSettings.autoMapControllers)
             ControllerAutoMapper.autoMapConnected(inputManager, ControllerAutoMapper.FaceLayout.fromValue(appSettings.controllerFaceLayout))
+
+        // Remember devices that were already connected before this Activity registered its listener,
+        // so their removal also refreshes the corresponding native player slots.
+        InputDevice.getDeviceIds().forEach { deviceId ->
+            InputDevice.getDevice(deviceId)?.let { device ->
+                mappedControllersByDevice[deviceId] = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor)
+            }
+        }
         getSystemService<android.hardware.input.InputManager>()?.registerInputDeviceListener(inputDeviceListener, null)
 
         setContentView(binding.root)
@@ -721,11 +748,8 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
 
         deviceIds.forEach { deviceId ->
             InputDevice.getDevice(deviceId)?.apply {
-                // Verify that the device has gamepad buttons, control sticks, or both.
-                if (sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) {
-                    // This device is a game controller.
+                if (ControllerAutoMapper.isGamepad(this))
                     return true
-                }
             }
         }
         return false
