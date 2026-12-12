@@ -40,6 +40,10 @@ jobs:
           sudo apt-get install -y ninja-build
           ln -s /usr/bin/ninja .
 
+      # 👇 ESTA É A CORREÇÃO DO ERRO DE PERMISSÃO 👇
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
       - name: Build Debug and Release
         env:
           CMAKE_C_COMPILER_LAUNCHER: "ccache"
