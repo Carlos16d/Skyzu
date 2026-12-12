@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
+
+#pragma once
+
+#include <common/trace.h>
+#include <common/spin_lock.h>
+#include <common/span.h>
+
+namespace skyline {
+    /**
+     * @brief An efficient consumer-producer oriented queue with internal synchronization
+     */
+    template<typename Type>
+    class CircularQueue {
+      private:
+        std::vector<u8> vector; //!< The internal vector holding the circular queue's data, we use a byte vector due to the default item construction/destruction semantics not being appropriate for a circular buffer
+        std::atomic<Type *> start{reinterpret_cast<Type *>(vector.begin().base())}; //!< The start/oldest element of the queue
+        std::atomic<Type *> end{reinterpret_cast<Type *>(vector.begin().base())}; //!< The end/newest element of the queue
+        SpinLock consumptionMutex;
+        std::condition_variable_any consumeCondition;
+        SpinLock productionMutex;
+        std::condition_variable_any produceCondition;
+
+      public:
+        /**
+         * @note The internal allocation is an item larger as we require a sentinel value
+         */
+        CircularQueue(size_t size) : vector((size + 1) * sizeof(Type)) {}
+
+        CircularQueue(const CircularQueue &) = delete;
+
+        CircularQueue &operator=(const CircularQueue &) = delete;
+
+        CircularQueue(CircularQueue &&other) : vector(std::move(other.vector)) {
+            start = other.start.load();
+            end = other.end.load();
+            other.start = nullptr;
+            other.end = nullptr;
+        }
+
+        ~CircularQueue() {
+            while (start != end) {
+                auto next{start + 1};
+                next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
+                std::destroy_at(next);
+                start = next;
+            }
+        }
+
+        /**
+         * @return Whether the queue is empty
+         */
+        bool Empty() {
+            return start == end;
+        }
+
+        /**
+         * @brief Pushes an item onto the queue, blocking if the queue is full
+         */
+        void Push(Type &&item) {
+            std::unique_lock productionLock{productionMutex};
+            while (true) {
+                auto next{end.load() + 1};
+                next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
+                if (next != start) {
+                    std::construct_at(end.load(), std::move(item));
+                    end = next;
+                    produceCondition.notify_one();
+                    break;
+                }
+                produceCondition.wait(productionLock);
+            }
+        }
+
+        /**
+         * @brief Pops an item from the queue, blocking if the queue is empty
+         */
+        Type Pop() {
+            std::unique_lock consumptionLock{consumptionMutex};
+            while (true) {
+                if (start != end) {
+                    Type item{std::move(*start)};
+                    auto next{start + 1};
+                    next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
+                    std::destroy_at(start);
+                    start = next;
+                    consumeCondition.notify_one();
+                    return item;
+                }
+                consumeCondition.wait(consumptionLock);
+            }
+        }
+
+        /**
+         * @brief Pops an item from the queue, returning immediately if the queue is empty
+         */
+        std::optional<Type> TryPop() {
+            std::scoped_lock consumptionLock{consumptionMutex};
+            if (start == end)
+                return std::nullopt;
+
+            Type item{std::move(*start)};
+            auto next{start + 1};
+            next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
+            std::destroy_at(start);
+            start = next;
+            consumeCondition.notify_one();
+            return item;
+        }
+    };
+}

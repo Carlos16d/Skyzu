@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
+
+#pragma once
+
+#include <common/trace.h>
+#include <common/spin_lock.h>
+#include <common/span.h>
+
+namespace skyline {
+    /**
+     * @brief An efficient consumer-producer oriented queue with internal synchronization
+     */
+    template<typename Type>
+    class CircularQueue {
+      private:
+        std::vector<u8> vector; //!< The internal vector holding the circular queue's data
+        Type* start; //!< The start/oldest element of the queue
+        Type* end; //!< The end/newest element of the queue
+        SpinLock consumptionMutex;
+        std::condition_variable_any consumeCondition;
+        SpinLock productionMutex;
+        std::condition_variable_any produceCondition;
+
+      public:
+        /**
+         * @note The internal allocation is an item larger as we require a sentinel value
+         */
+        CircularQueue(size_t size) : vector((size + 1) * sizeof(Type)), start(reinterpret_cast<Type *>(vector.data())), end(reinterpret_cast<Type *>(vector.data())) {}
+
+        CircularQueue(const CircularQueue &) = delete;
+
+        CircularQueue &operator=(const CircularQueue &) = delete;
+
+        CircularQueue(CircularQueue &&other) : vector(std::move(other.vector)), start(other.start), end(other.end) {
+            other.start = nullptr;
+            other.end = nullptr;
+        }
+
+        ~CircularQueue() {
+            while (start != end) {
+                auto next{start + 1};
+                next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+                std::destroy_at(start);
+                start = next;
+            }
+        }
+
+        /**
+         * @return Whether the queue is empty
+         */
+        bool Empty() {
+            return start == end;
+        }
+
+        /**
+         * @brief Pushes an item onto the queue, blocking if the queue is full
+         */
+        void Push(const Type &item) {
+            std::unique_lock productionLock{productionMutex};
+            while (true) {
+                auto next{end + 1};
+                next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+                if (next != start) {
+                    std::construct_at(end, item);
+                    end = next;
+                    produceCondition.notify_one();
+                    break;
+                }
+                produceCondition.wait(productionLock);
+            }
+        }
+
+        /**
+         * @brief Pushes an item onto the queue, blocking if the queue is full
+         */
+        void Push(Type &&item) {
+            std::unique_lock productionLock{productionMutex};
+            while (true) {
+                auto next{end + 1};
+                next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+                if (next != start) {
+                    std::construct_at(end, std::move(item));
+                    end = next;
+                    produceCondition.notify_one();
+                    break;
+                }
+                produceCondition.wait(productionLock);
+            }
+        }
+
+        /**
+         * @brief Pops an item from the queue, blocking if the queue is empty
+         */
+        Type Pop() {
+            std::unique_lock consumptionLock{consumptionMutex};
+            while (true) {
+                if (start != end) {
+                    Type item{std::move(*start)};
+                    auto next{start + 1};
+                    next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+                    std::destroy_at(start);
+                    start = next;
+                    consumeCondition.notify_one();
+                    return item;
+                }
+                consumeCondition.wait(consumptionLock);
+            }
+        }
+
+        /**
+         * @brief Pops an item from the queue, returning immediately if the queue is empty
+         */
+        std::optional<Type> TryPop() {
+            std::scoped_lock consumptionLock{consumptionMutex};
+            if (start == end)
+                return std::nullopt;
+
+            Type item{std::move(*start)};
+            auto next{start + 1};
+            next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+            std::destroy_at(start);
+            start = next;
+            consumeCondition.notify_one();
+            return item;
+        }
+
+        /**
+         * @brief Processes all items in the queue with the given callback
+         */
+        template<typename Callback>
+        void Process(Callback callback) {
+            std::scoped_lock consumptionLock{consumptionMutex};
+            while (start != end) {
+                callback(*start);
+                auto next{start + 1};
+                next = (next == reinterpret_cast<Type *>(vector.data() + vector.size())) ? reinterpret_cast<Type *>(vector.data()) : next;
+                std::destroy_at(start);
+                start = next;
+            }
+            consumeCondition.notify_all();
+        }
+    };
+}

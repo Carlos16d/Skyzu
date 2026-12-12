@@ -1,0 +1,20 @@
+{
+  "allFiles": [
+    {
+      "file": "/storage/emulated/0/AndroidIDEProjects/strato/app/src/main/cpp/skyline/vfs/update_manager.h",
+      "selection": {
+        "end": {
+          "column": 1,
+          "index": 1416,
+          "line": 35
+        },
+        "start": {
+          "column": 1,
+          "index": 1416,
+          "line": 35
+        }
+      }
+    }
+  ],
+  "selectedFile": "/storage/emulated/0/AndroidIDEProjects/strato/app/src/main/cpp/skyline/vfs/update_manager.h"
+}

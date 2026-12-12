@@ -1,0 +1,253 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+    id 'kotlin-kapt'
+    id 'com.google.dagger.hilt.android'
+    id 'idea'
+    id 'org.jetbrains.kotlin.plugin.serialization' version "$kotlin_version"
+}
+
+idea.module {
+    excludeDirs.add(file("libraries/boost"))
+}
+
+android {
+    namespace 'org.stratoemu.strato'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "org.stratoemu.strato"
+
+        minSdk 29
+        targetSdk 33
+
+        versionCode getGitVersionCode()
+        versionName getGitVersionName()
+
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+
+        manifestPlaceholders["emulationProcess"] = ""
+
+        def locales = ["en", "de", "el", "es", "es-419", "fr", "hu", "id", "it", "ja", "ko", "pl", "ru", "ta", "zh-Hans", "zh-Hant"]
+
+        buildConfigField "String[]", "AVAILABLE_APP_LANGUAGES", "new String[]{\"" + locales.join("\",\"") + "\"}"
+
+        // CORREÇÃO: Força o uso da libc++_shared.so e adiciona a flag para o CMake 4 aceitar libs antigas
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_shared", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+                // fmt (libraries/fmt) e a versao 8.0.1. Nela FMT_CONSTEVAL e definido sob "#ifndef FMT_CONSTEVAL",
+                // entao -DFMT_CONSTEVAL= (vazio) desliga o consteval de basic_format_string e evita o erro do
+                // clang 21 (NDK r29) em FMT_STRING (format-inl.h:2529 e :2533).
+                // -DFMT_USE_CONSTEVAL=0 nao existe no fmt 8.0.1 (e inofensivo); so teria efeito no fmt 10+.
+                cppFlags "-DFMT_USE_CONSTEVAL=0", "-DFMT_CONSTEVAL="
+            }
+        }
+    }
+
+    def javaVersion = JavaVersion.VERSION_17
+    kotlinOptions {
+        jvmTarget = javaVersion.toString()
+        freeCompilerArgs += "-opt-in=kotlin.RequiresOptIn"
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+
+    packagingOptions {
+        jniLibs.useLegacyPackaging = true
+        // CORREÇÃO: Evita conflito de duplicatas da libc++_shared.so
+        pickFirst '**/libc++_shared.so'
+        pickFirst '**/libc++_static.a'
+    }
+
+    buildTypes {
+        release {
+            debuggable true
+            externalNativeBuild {
+                cmake {
+                    // CORREÇÃO: Adicionado a flag de política do CMake aqui também
+                    arguments "-DCMAKE_BUILD_TYPE=RELEASE", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+                }
+            }
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.debug
+            manifestPlaceholders["emulationProcess"] = ":emulationProcess"
+        }
+
+        reldebug {
+            debuggable true
+            externalNativeBuild {
+                cmake {
+                    arguments "-DCMAKE_BUILD_TYPE=RELWITHDEBINFO"
+                }
+            }
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.debug
+        }
+
+        debug {
+            debuggable true
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    flavorDimensions += "version"
+    productFlavors {
+        mainline {
+            dimension = "version"
+        }
+
+        dev {
+            dimension = "version"
+            applicationIdSuffix = ".dev"
+        }
+    }
+
+    buildFeatures {
+        viewBinding true
+        buildConfig true
+    }
+
+    ndkVersion '29.0.14033849'
+    externalNativeBuild {
+        cmake {
+            version '4.1.2'
+            path "CMakeLists.txt"
+        }
+    }
+
+    androidResources {
+        ignoreAssetsPattern '*.md'
+    }
+
+    sourceSets {
+        reldebug {
+            jniLibs {
+                srcDir "libraries/vklayers"
+            }
+        }
+
+        debug {
+            jniLibs {
+                srcDir "libraries/vklayers"
+            }
+        }
+    }
+}
+
+// ============================================================
+// Bloqueio global do logger incompatível (Kotlin 2.1.0 vs 1.9.22)
+// Vem por transitividade do fork KikiManjaro (agora removido).
+// Mantido como cinto de segurança para futuras libs.
+// ============================================================
+configurations.all {
+    exclude group: 'io.github.mohammedbaqernull'
+    exclude module: 'logger-runtime-api'
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.preference:preference-ktx:1.2.1'
+    implementation 'androidx.activity:activity-ktx:1.8.2'
+    implementation 'com.google.android.material:material:1.10.0'
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.window:window:1.2.0'
+    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2"
+    implementation "androidx.lifecycle:lifecycle-livedata-ktx:2.6.2"
+    implementation 'androidx.fragment:fragment-ktx:1.6.2'
+    implementation "com.google.dagger:hilt-android:$hilt_version"
+    kapt "com.google.dagger:hilt-compiler:$hilt_version"
+    implementation 'com.google.android.flexbox:flexbox:3.0.0'
+
+    implementation "org.jetbrains.kotlin:kotlin-reflect:$kotlin_version"
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2'
+
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+
+    implementation 'info.debatty:java-string-similarity:2.0.0'
+    implementation 'com.squareup:javawriter:2.5.1'
+
+    implementation 'com.github.android:renderscript-intrinsics-replacement-toolkit:344be3f'
+}
+
+kapt {
+    correctErrorTypes true
+}
+
+def getGitVersionName() {
+    def versionName = '0.0.0'
+
+    try {
+        def process = 'git describe --exact-match'.execute([], project.rootDir)
+        def isTag = process.waitFor() == 0
+
+        def tag = 'git describe --abbrev=0'.execute([], project.rootDir).text.trim()
+        if (!tag.isEmpty())
+            versionName = tag
+
+        if (!isTag)
+            versionName += '-' + getGitBranch() + '-' + getGitShortHash()
+    } catch (Exception e) {
+        logger.quiet(e.toString() + ': defaulting to dummy version number ' + versionName)
+    }
+
+    logger.quiet('Version name: ' + versionName)
+    return versionName
+}
+
+def getGitVersionCode() {
+    def versionCode = 1
+
+    try {
+        // CORREÇÃO: evita NumberFormatException com string vazia quando o git não está disponível
+        def out = 'git rev-list --first-parent --count --tags'.execute([], project.rootDir).text.trim()
+        if (!out.isEmpty())
+            versionCode = Integer.max(out.toInteger(), versionCode)
+    } catch (Exception e) {
+        logger.error(e.toString() + ': defaulting to dummy version code ' + versionCode)
+    }
+
+    logger.quiet('Version code: ' + versionCode)
+    return versionCode
+}
+
+def getGitShortHash() {
+    def gitHash = '0'
+
+    try {
+        gitHash = 'git rev-parse --short HEAD'.execute([], project.rootDir).text.trim()
+    } catch (Exception e) {
+        logger.error(e.toString() + ': defaulting to dummy build hash ' + gitHash)
+    }
+
+    return gitHash
+}
+
+def getGitBranch() {
+    def branch = 'unk'
+
+    try {
+        def prNumber = System.getenv('PR_NUMBER') ?: ''
+        if (!prNumber.isEmpty())
+            branch = 'pr' + prNumber
+        else
+            branch = 'git rev-parse --abbrev-ref HEAD'.execute([], project.rootDir).text.trim()
+    } catch (Exception e) {
+        logger.error(e.toString() + ': defaulting to dummy branch ' + branch)
+    }
+
+    return branch
+}
