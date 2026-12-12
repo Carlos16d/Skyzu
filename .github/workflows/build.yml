@@ -1,9 +1,9 @@
-# A workflow to verify the build on every push to the master branch
-name: Build
+name: Build APKs
 
 on:
-  push: 
-    branches: [ master ]
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
 
 jobs:
   build:
@@ -13,6 +13,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      # CORREÇÃO: Usa o SDK já instalado no runner e força a licença e o NDK
+      - name: Install NDK and Accept Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14033849"
 
       - name: Restore CCache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -32,7 +38,7 @@ jobs:
       - name: Install Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin' # Temurin should come pre-installed on GitHub-hosted runners
+          distribution: 'temurin'
           java-version: '17'
 
       - name: Install Ninja Build
@@ -40,9 +46,19 @@ jobs:
           sudo apt-get install -y ninja-build
           ln -s /usr/bin/ninja .
 
-      - name: Android Assemble
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug and Release
         env:
           CMAKE_C_COMPILER_LAUNCHER: "ccache"
           CMAKE_CXX_COMPILER_LAUNCHER: "ccache"
-          CCACHE_COMPILERCHECK: "string:${{ env.NDK_VERSION }}" # Use NDK version instead of compiler timestamp
-        run: ./gradlew --no-daemon --stacktrace --build-cache --parallel --configure-on-demand assembleMainlineRelease
+        run: ./gradlew --no-daemon --stacktrace --build-cache --parallel assembleMainlineDebug assembleMainlineRelease
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Strato-APKs
+          path: |
+            app/build/outputs/apk/mainline/debug/*.apk
+            app/build/outputs/apk/mainline/release/*.apk
