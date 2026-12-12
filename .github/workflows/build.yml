@@ -1,20 +1,19 @@
-name: Build APKs
+name: Build Release APK
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [ main, master ]
+  workflow_dispatch: # 100% Manual
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write 
     steps:
       - name: Git Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      # CORREÇÃO: Usa o SDK já instalado no runner e força a licença e o NDK
       - name: Install NDK and Accept Licenses
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
@@ -49,16 +48,22 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug and Release
+      # COMPILA APENAS O RELEASE
+      - name: Build Release
         env:
           CMAKE_C_COMPILER_LAUNCHER: "ccache"
           CMAKE_CXX_COMPILER_LAUNCHER: "ccache"
-        run: ./gradlew --no-daemon --stacktrace --build-cache --parallel assembleMainlineDebug assembleMainlineRelease
+        run: ./gradlew --no-daemon --stacktrace --build-cache --parallel assembleMainlineRelease
 
-      - name: Upload APKs
-        uses: actions/upload-artifact@v4
+      - name: Rename APK
+        run: |
+          mv app/build/outputs/apk/mainline/release/*.apk Strato-Release-v1.${{ github.run_number }}.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: Strato-APKs
-          path: |
-            app/build/outputs/apk/mainline/debug/*.apk
-            app/build/outputs/apk/mainline/release/*.apk
+          tag_name: v1.${{ github.run_number }}
+          name: Strato Release v1.${{ github.run_number }}
+          files: Strato-Release-v1.${{ github.run_number }}.apk
+          draft: false
+          prerelease: true
