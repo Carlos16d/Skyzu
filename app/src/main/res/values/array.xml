@@ -95,4 +95,14 @@
         <item>0</item>
         <item>8</item>
     </integer-array>
+    
+    <!-- Adicionado para o Face Layout -->
+    <string-array name="face_layouts">
+        <item>@string/face_layout_direct</item>
+        <item>@string/face_layout_swapped</item>
+    </string-array>
+    <string-array name="face_layout_values">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
 </resources>
