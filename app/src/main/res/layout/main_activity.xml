@@ -245,11 +245,12 @@
                 app:strokeColor="?attr/colorPrimary"
                 app:strokeWidth="1.5dp">
 
+                <!-- CORRIGIDO AQUI: Usando o ícone padrão do Android para não dar erro de build -->
                 <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:padding="6dp"
-                    android:src="@mipmap/ic_launcher"
+                    android:src="@android:drawable/sym_def_app_icon"
                     android:contentDescription="@string/app_name" />
             </com.google.android.material.card.MaterialCardView>
 

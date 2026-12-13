@@ -24,55 +24,11 @@ import kotlin.math.abs
  */
 class InputHandler(private val inputManager : InputManager, private val emulationSettings : EmulationSettings) : SensorEventListener {
     companion object {
-        /**
-         * This initializes a guest controller in libskyline
-         *
-         * @param index The arbitrary index of the controller, this is to handle matching with a partner Joy-Con
-         * @param type The type of the host controller
-         * @param partnerIndex The index of a partner Joy-Con if there is one
-         * @note This is blocking and will stall till input has been initialized on the guest
-         */
         external fun setController(index : Int, type : Int, partnerIndex : Int = -1, available : Boolean = true)
-
-        /**
-         * This flushes the controller updates on the guest
-         *
-         * @note This is blocking and will stall till input has been initialized on the guest
-         */
         external fun updateControllers()
-
-        /**
-         * This sets the state of the buttons specified in the mask on a specific controller
-         *
-         * @param index The index of the controller this is directed to
-         * @param mask The mask of the button that are being set
-         * @param pressed If the buttons are being pressed or released
-         */
         external fun setButtonState(index : Int, mask : Long, pressed : Boolean)
-
-        /**
-         * This sets the value of a specific axis on a specific controller
-         *
-         * @param index The index of the controller this is directed to
-         * @param axis The ID of the axis that is being modified
-         * @param value The value to set the axis to
-         */
         external fun setAxisValue(index : Int, axis : Int, value : Int)
-
-        /**
-         * This sets the values of the motion sensor on a specific controller
-         *
-         * @param index The index of the controller this is directed to
-         * @param motionId The ID of the motion sensor that is being modified
-         * @param value A byte buffer of skyline::input::MotionInput in C++
-         */
         private external fun setMotionState(index : Int, motionId : Int, value : ByteBuffer)
-
-        /**
-         * This sets the values of the points on the guest touch-screen
-         *
-         * @param points An array of skyline::input::TouchScreenPoint in C++ represented as integers
-         */
         external fun setTouchState(points : IntArray)
     }
 
@@ -86,60 +42,32 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         @param:ByteBufferSerializable.ByteBufferSerializableArray(9) var orientationMatrix : FloatArray = FloatArray(9),
     ) : ByteBufferSerializable
 
-    /**
-     * The latest state of the motion sensor
-     */
     private val motionSensor = MotionSensorInput()
-
-    /**
-     * Buffer for passing motion data to c++
-     */
     private val motionDataBufferSize = 0x5C
     private val motionDataBuffer = ByteBuffer.allocateDirect(motionDataBufferSize).order(ByteOrder.LITTLE_ENDIAN)
-
-    /**
-     * Used for adjusting motion to phone orientation
-     */
     private val motionRotationMatrix = FloatArray(9)
     private val motionGyroOrientation : FloatArray = FloatArray(3)
     private val motionAcelOrientation : FloatArray = FloatArray(3)
     private var motionAxisOrientationX = SensorManager.AXIS_Y
     private var motionAxisOrientationY = SensorManager.AXIS_X
 
-    /**
-     * Initializes all of the controllers from [InputManager] on the guest
-     */
     fun initializeControllers() {
         for (controller in inputManager.controllers.values) {
             if (controller.type != ControllerType.None)
                 setGuestController(controller)
         }
-
         updateControllers()
     }
 
-    /**
-     * Initializes a single controller from [InputManager] on the guest, this is for a controller that was turned on while the guest is already running (a gamepad that was plugged in during the game)
-     *
-     * @note This must only be called after [initializeControllers] has run, since it stalls until input has been initialized on the guest
-     */
     fun initializeController(controllerId : Int) {
         val controller = inputManager.controllers[controllerId] ?: return
         if (controller.type == ControllerType.None)
             return
-
         setGuestController(controller)
         updateControllers()
     }
 
-    /**
-     * Sets a controller from [InputManager] on the guest, [updateControllers] has to be called afterwards for it to take effect
-     */
     private fun setGuestController(controller : Controller) {
-        // Slot 0 is the console's primary/handheld controller (also used by the on-screen pad).
-        // Secondary slots are exposed to the Switch only while an Android input device mapped
-        // to that slot is actually connected. This prevents stale Player 2..8 profiles from
-        // becoming ghost Joy-Cons when a game asks for a fallback style.
         val connectedDescriptors = InputDevice.getDeviceIds().asSequence().mapNotNull { deviceId ->
             InputDevice.getDevice(deviceId)?.takeUnless { it.isVirtual }?.descriptor
         }.toSet()
@@ -176,7 +104,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.also { rotationVector ->
             sensorManager.registerListener(this, rotationVector, SensorManager.SENSOR_DELAY_GAME)
         }
-        // Avoid listening to two rotation vectors at once
         if (!hasRotationVector) {
             sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.also { rotationVector ->
                 sensorManager.registerListener(this, rotationVector, SensorManager.SENSOR_DELAY_GAME)
@@ -187,28 +114,17 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         val orientationEventListener = object : OrientationEventListener(context) {
             override fun onOrientationChanged(orientation : Int) {
                 when {
-                    isWithinOrientationRange(orientation, 270) -> {
-                        setMotionOrientation270()
-                    }
-                    isWithinOrientationRange(orientation, 90) -> {
-                        setMotionOrientation90()
-                    }
+                    isWithinOrientationRange(orientation, 270) -> setMotionOrientation270()
+                    isWithinOrientationRange(orientation, 90) -> setMotionOrientation90()
                 }
             }
-
-            private fun isWithinOrientationRange(
-                currentOrientation : Int, targetOrientation : Int, epsilon : Int = 90
-            ) : Boolean {
-                return currentOrientation > targetOrientation - epsilon
-                        && currentOrientation < targetOrientation + epsilon
+            private fun isWithinOrientationRange(currentOrientation : Int, targetOrientation : Int, epsilon : Int = 90) : Boolean {
+                return currentOrientation > targetOrientation - epsilon && currentOrientation < targetOrientation + epsilon
             }
         }
         orientationEventListener.enable()
     }
 
-    /**
-     * Configures motion axis to a 90° angle
-     */
     fun setMotionOrientation90() {
         motionGyroOrientation[0] = 1.0f
         motionGyroOrientation[1] = -1.0f
@@ -220,9 +136,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         motionAxisOrientationY = SensorManager.AXIS_X
     }
 
-    /**
-     * Configures motion axis to a 270° angle
-     */
     fun setMotionOrientation270() {
         motionGyroOrientation[0] = -1.0f
         motionGyroOrientation[1] = 1.0f
@@ -230,15 +143,10 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
         motionAcelOrientation[0] = 1.0f
         motionAcelOrientation[1] = -1.0f
         motionAcelOrientation[2] = -1.0f
-
-        // TODO: Find the correct configuration here
         motionAxisOrientationX = SensorManager.AXIS_Y
         motionAxisOrientationY = SensorManager.AXIS_X
     }
 
-    /**
-     * Handles translating any [KeyHostEvent]s to a [GuestEvent] that is passed into libskyline
-     */
     fun handleKeyEvent(event : KeyEvent) : Boolean {
         if (event.repeatCount != 0)
             return false
@@ -249,7 +157,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
             else -> return false
         }
 
-        // The device can already be gone when the event of a gamepad that was just unplugged gets here
         val descriptor = event.device?.descriptor ?: return false
 
         return when (val guestEvent = inputManager.eventMap[KeyHostEvent(descriptor, event.keyCode)]) {
@@ -258,27 +165,18 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                     setButtonState(guestEvent.id, guestEvent.button.value, action.state)
                 true
             }
-
             is AxisGuestEvent -> {
                 setAxisValue(guestEvent.id, guestEvent.axis.ordinal, (if (action == ButtonState.Pressed) if (guestEvent.polarity) Short.MAX_VALUE else Short.MIN_VALUE else 0).toInt())
                 true
             }
-
             else -> false
         }
     }
 
-    /**
-     * The last value of the axes so the stagnant axes can be eliminated to not wastefully look them up
-     */
     private val axesHistory = FloatArray(MotionHostEvent.axes.size)
 
-    /**
-     * Handles translating any [MotionHostEvent]s to a [GuestEvent] that is passed into libskyline
-     */
     fun handleMotionEvent(event : MotionEvent) : Boolean {
         if ((event.isFromSource(InputDevice.SOURCE_CLASS_JOYSTICK) || event.isFromSource(InputDevice.SOURCE_CLASS_BUTTON)) && event.action == MotionEvent.ACTION_MOVE) {
-            // The device can already be gone when the event of a gamepad that was just unplugged gets here
             val device = event.device ?: return false
 
             for (axisItem in MotionHostEvent.axes.withIndex()) {
@@ -293,6 +191,12 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                             -((abs(value) - it.flat) / (abs(it.min) - it.flat))
                     else
                         0f
+
+                    // FIX: Multiplicador para compensar o curto alcance físico do analógico do GameSir
+                    if (value != 0f) {
+                        val boost = 1.4f // Aumenta o alcance em 40%. (Mude para 1.5f se ainda estiver devagar)
+                        value = (value * boost).coerceIn(-1.0f, 1.0f)
+                    }
                 }
 
                 if ((event.historySize != 0 && value != event.getHistoricalAxisValue(axis, 0)) || axesHistory[axisItem.index] != value) {
@@ -313,7 +217,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                             if (guestEvent.button != ButtonId.Menu)
                                 setButtonState(guestEvent.id, guestEvent.button.value, action)
                         }
-
                         is AxisGuestEvent -> {
                             value = guestEvent.value(value)
                             value = if (polarity) abs(value) else -abs(value)
@@ -334,9 +237,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
 
     override fun onAccuracyChanged(sensor : Sensor?, accuracy : Int) {}
 
-    /**
-     * This handles translating any [SensorEvent]s to a [GuestEvent] that is passed into libskyline
-     */
     override fun onSensorChanged(event : SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
@@ -344,14 +244,11 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                 motionSensor.accelerometer[1] = motionAcelOrientation[1] * event.values[0] / SensorManager.GRAVITY_EARTH
                 motionSensor.accelerometer[2] = motionAcelOrientation[2] * event.values[2] / SensorManager.GRAVITY_EARTH
             }
-
             Sensor.TYPE_GYROSCOPE -> {
-                // Investigate why sensor value is off by 12x
                 motionSensor.gyroscope[0] = motionGyroOrientation[0] * event.values[1] / 12.0f
                 motionSensor.gyroscope[1] = motionGyroOrientation[1] * event.values[0] / 12.0f
                 motionSensor.gyroscope[2] = motionGyroOrientation[2] * event.values[2] / 12.0f
             }
-
             Sensor.TYPE_ROTATION_VECTOR -> {
                 motionSensor.quaternion[0] = event.values[1]
                 motionSensor.quaternion[1] = event.values[0]
@@ -360,7 +257,6 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                 SensorManager.getRotationMatrixFromVector(motionRotationMatrix, motionSensor.quaternion)
                 SensorManager.remapCoordinateSystem(motionRotationMatrix, motionAxisOrientationX, motionAxisOrientationY, motionSensor.orientationMatrix)
             }
-
             Sensor.TYPE_GAME_ROTATION_VECTOR -> {
                 motionSensor.quaternion[0] = event.values[1]
                 motionSensor.quaternion[1] = event.values[0]
@@ -369,11 +265,9 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
                 SensorManager.getRotationMatrixFromVector(motionRotationMatrix, motionSensor.quaternion)
                 SensorManager.remapCoordinateSystem(motionRotationMatrix, motionAxisOrientationX, motionAxisOrientationY, motionSensor.orientationMatrix)
             }
-
             else -> {}
         }
 
-        // Only update state on accelerometer data
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER)
             return
 
@@ -389,21 +283,18 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
 
     fun handleTouchEvent(view : View, event : MotionEvent) : Boolean {
         val count = event.pointerCount
-        val points = IntArray(count * 7) // This is an array of skyline::input::TouchScreenPoint in C++ as that allows for efficient transfer of values to it
+        val points = IntArray(count * 7)
         var offset = 0
         for (index in 0 until count) {
             val pointer = MotionEvent.PointerCoords()
             event.getPointerCoords(index, pointer)
-
             val x = 0f.coerceAtLeast(pointer.x * 1280 / view.width).toInt()
             val y = 0f.coerceAtLeast(pointer.y * 720 / view.height).toInt()
-
             val attribute = when (event.action) {
                 MotionEvent.ACTION_DOWN -> 1
                 MotionEvent.ACTION_UP -> 2
                 else -> 0
             }
-
             points[offset++] = attribute
             points[offset++] = event.getPointerId(index)
             points[offset++] = x
@@ -412,9 +303,7 @@ class InputHandler(private val inputManager : InputManager, private val emulatio
             points[offset++] = pointer.touchMajor.toInt()
             points[offset++] = (pointer.orientation * 180 / Math.PI).toInt()
         }
-
         setTouchState(points)
-
         return true
     }
 
