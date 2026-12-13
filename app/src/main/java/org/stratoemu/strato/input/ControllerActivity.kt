@@ -363,7 +363,7 @@ class ControllerActivity : AppCompatActivity() {
     /**
      * The names of the options of [ControllerAutoMapper.FaceLayout], in the order of their values
      */
-    private fun getFaceLayoutNames() = arrayOf(getString(R.string.face_layout_auto), getString(R.string.face_layout_swapped), getString(R.string.face_layout_direct))
+    private fun getFaceLayoutNames() = arrayOf(getString(R.string.face_layout_direct), getString(R.string.face_layout_swapped))
 
     /**
      * This lets the user choose how the face buttons of a gamepad are matched with the ones of the Switch when it is mapped automatically
