@@ -16,19 +16,24 @@ import android.widget.ImageView
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.viewbinding.ViewBinding
+import com.google.android.material.card.MaterialCardView
 import org.stratoemu.strato.R
 import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.databinding.AppItemGridBinding
 import org.stratoemu.strato.databinding.AppItemGridCompactBinding
 import org.stratoemu.strato.databinding.AppItemLinearBinding
+import org.stratoemu.strato.databinding.AppItemSwitchBannerBinding
+import org.stratoemu.strato.databinding.AppItemSwitchDockBinding
 
 sealed class LayoutType(val builder : (parent : ViewGroup) -> ViewBinding) {
     object List : LayoutType({ ListBinding(it) })
     object Grid : LayoutType({ GridBinding(it) })
     object GridCompact : LayoutType({ GridCompatBinding(it) })
+    object SwitchDock : LayoutType({ SwitchDockBinding(it) })
+    object SwitchBanner : LayoutType({ SwitchBannerBinding(it) })
 
     companion object {
-        fun values() = arrayListOf(List, Grid, GridCompact)
+        fun values() = arrayListOf(List, Grid, GridCompact, SwitchDock, SwitchBanner)
     }
 }
 
@@ -38,57 +43,63 @@ data class LayoutBindingFactory(private val layoutType : LayoutType) : ViewBindi
 
 interface LayoutBinding<V : ViewBinding> : ViewBinding {
     val binding : V
-
     override fun getRoot() = binding.root
-
     val textTitle : TextView
-
     val textVersion : TextView
-
     val textAuthor : TextView
-
     val icon : ImageView
 }
 
 class ListBinding(parent : ViewGroup) : LayoutBinding<AppItemLinearBinding> {
     override val binding = AppItemLinearBinding.inflate(parent.inflater(), parent, false)
-
     override val textTitle = binding.textTitle
-
     override val textVersion = binding.textVersion
-
     override val textAuthor = binding.textAuthor
-
     override val icon = binding.icon
 }
 
 class GridBinding(parent : ViewGroup) : LayoutBinding<AppItemGridBinding> {
     override val binding = AppItemGridBinding.inflate(parent.inflater(), parent, false)
-
     override val textTitle = binding.textTitle
-
     override val textVersion = binding.textVersion
-
     override val textAuthor = binding.textAuthor
-
     override val icon = binding.icon
 }
 
 class GridCompatBinding(parent : ViewGroup) : LayoutBinding<AppItemGridCompactBinding> {
     override val binding = AppItemGridCompactBinding.inflate(parent.inflater(), parent, false)
-
     override val textTitle = binding.textTitle
-
     override val textVersion = binding.textVersion
-
     override val textAuthor = binding.textAuthor
+    override val icon = binding.icon
+}
 
+class SwitchDockBinding(parent : ViewGroup) : LayoutBinding<AppItemSwitchDockBinding> {
+    override val binding = AppItemSwitchDockBinding.inflate(parent.inflater(), parent, false)
+    override val textTitle = binding.textTitle
+    override val textVersion = binding.textVersion
+    override val textAuthor = binding.textAuthor
+    override val icon = binding.icon
+}
+
+class SwitchBannerBinding(parent : ViewGroup) : LayoutBinding<AppItemSwitchBannerBinding> {
+    override val binding = AppItemSwitchBannerBinding.inflate(parent.inflater(), parent, false)
+    override val textTitle = binding.textTitle
+    override val textVersion = binding.textVersion
+    override val textAuthor = binding.textAuthor
     override val icon = binding.icon
 }
 
 private typealias InteractionFunction = (appItem : AppItem) -> Unit
 
-class AppViewItem(var layoutType : LayoutType, private val item : AppItem, private val onClick : InteractionFunction, private val onLongClick : InteractionFunction) : GenericListItem<LayoutBinding<*>>() {
+class AppViewItem(
+    var layoutType : LayoutType,
+    val item : AppItem,
+    private val onClick : InteractionFunction,
+    private val onLongClick : InteractionFunction,
+    private val onFocusChanged : ((appItem : AppItem) -> Unit)? = null
+) : GenericListItem<LayoutBinding<*>>() {
+
     override fun getViewBindingFactory() = LayoutBindingFactory(layoutType)
 
     override fun bind(holder : GenericViewHolder<LayoutBinding<*>>, position : Int) {
@@ -96,7 +107,6 @@ class AppViewItem(var layoutType : LayoutType, private val item : AppItem, priva
         binding.textTitle.text = item.title
         binding.textVersion.text = item.version ?: item.loaderResultString(binding.root.context)
         binding.textAuthor.text = item.author
-        // Make text views selected for marquee to work
         binding.textTitle.isSelected = true
         binding.textVersion.isSelected = true
         binding.textAuthor.isSelected = true
@@ -107,13 +117,28 @@ class AppViewItem(var layoutType : LayoutType, private val item : AppItem, priva
             binding.icon.setOnClickListener { showIconDialog(it.context, item) }
         }
 
+        val clickView = binding.root.findViewById<View>(R.id.item_click_layout)
+        val cardView = binding.root.findViewById<MaterialCardView>(R.id.item_card)
+
         val handleClicks = { view : View ->
-            view.setOnClickListener { onClick.invoke(item) }
+            view.setOnClickListener {
+                onFocusChanged?.invoke(item)
+                onClick.invoke(item)
+            }
             view.setOnLongClickListener { true.also { onLongClick.invoke(item) } }
         }
 
-        handleClicks(binding.root.findViewById(R.id.item_click_layout))
-        binding.root.findViewById<View>(R.id.item_card)?.let { handleClicks(it) }
+        handleClicks(clickView)
+        cardView?.let { handleClicks(it) }
+
+        if (layoutType == LayoutType.SwitchDock || layoutType == LayoutType.SwitchBanner) {
+            val strokePx = (3 * binding.root.resources.displayMetrics.density).toInt()
+            clickView.setOnFocusChangeListener { v, hasFocus ->
+                cardView?.strokeWidth = if (hasFocus) strokePx else 0
+                v.animate().scaleX(if (hasFocus) 1.07f else 1.0f).scaleY(if (hasFocus) 1.07f else 1.0f).setDuration(140).start()
+                if (hasFocus) onFocusChanged?.invoke(item)
+            }
+        }
     }
 
     private fun showIconDialog(context : Context, appItem : AppItem) {

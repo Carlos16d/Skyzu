@@ -34,16 +34,10 @@
         <item name="android:statusBarColor">?android:attr/colorBackground</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="chipChoiceStyle">@style/ChipChoice</item>
-
-        <!-- Workaround for AndroidX PreferenceScreen since it doesn't use MaterialAlertDialogs -->
         <item name="alertDialogTheme">@style/ThemeOverlay.App.MaterialAlertDialog</item>
-        <!-- Workaround for AndroidX PreferenceScreen since it uses colorAccent as categories text color -->
         <item name="colorAccent">?attr/colorPrimary</item>
-        <!-- Override the default divider used in PreferenceScreen -->
         <item name="preferenceFragmentCompatStyle">@style/App.PreferenceFragment.Material</item>
-        <!-- Override the default switch preference style to use the MD3 switch -->
         <item name="switchPreferenceCompatStyle">@style/App.Preference.SwitchPreferenceCompat.Material3</item>
-        <!-- Override the default divider used by DividerItemDecoration -->
         <item name="android:listDivider">@drawable/preference_list_divider_m3</item>
     </style>
 
@@ -51,5 +45,54 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+    <!-- Temas extras da interface Skyzu Console -->
+    <style name="AppTheme.White" parent="AppTheme">
+        <item name="android:colorBackground">@color/skyzu_white_bg</item>
+        <item name="colorSurface">@color/skyzu_white_surface</item>
+        <item name="colorSurfaceVariant">@color/skyzu_white_dock</item>
+        <item name="colorOnBackground">@color/skyzu_white_on_bg</item>
+        <item name="colorOnSurface">@color/skyzu_white_on_bg</item>
+        <item name="colorPrimary">@color/skyzu_white_accent</item>
+    </style>
+
+    <style name="AppTheme.Gray" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:colorBackground">@color/skyzu_gray_bg</item>
+        <item name="colorSurface">@color/skyzu_gray_surface</item>
+        <item name="colorSurfaceVariant">@color/skyzu_gray_dock</item>
+        <item name="colorOnBackground">@color/skyzu_gray_on_bg</item>
+        <item name="colorOnSurface">@color/skyzu_gray_on_bg</item>
+        <item name="colorPrimary">@color/skyzu_gray_accent</item>
+        <item name="android:statusBarColor">@color/skyzu_gray_bg</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="AppTheme.Oled" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:colorBackground">@color/skyzu_oled_bg</item>
+        <item name="colorSurface">@color/skyzu_oled_surface</item>
+        <item name="colorSurfaceVariant">@color/skyzu_oled_dock</item>
+        <item name="colorOnBackground">@color/skyzu_oled_on_bg</item>
+        <item name="colorOnSurface">@color/skyzu_oled_on_bg</item>
+        <item name="colorPrimary">@color/skyzu_oled_accent</item>
+        <item name="android:statusBarColor">@color/skyzu_oled_bg</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="AppTheme.Colorful" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:colorBackground">@color/skyzu_colorful_bg</item>
+        <item name="colorSurface">@color/skyzu_colorful_surface</item>
+        <item name="colorSurfaceVariant">@color/skyzu_colorful_dock</item>
+        <item name="colorOnBackground">@color/skyzu_colorful_on_bg</item>
+        <item name="colorOnSurface">@color/skyzu_colorful_on_bg</item>
+        <item name="colorPrimary">@color/skyzu_colorful_accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
