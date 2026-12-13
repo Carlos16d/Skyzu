@@ -238,7 +238,6 @@
     <string name="auto_map_controllers">Map controllers automatically</string>
     <string name="auto_map_controllers_description">A controller that is connected without a mapping works right away, extra controllers become the next player</string>
     <string name="face_button_layout">Face button layout</string>
-    <string name="face_layout_auto">Automatic (by controller brand)</string>
     <string name="face_layout_swapped">Swap A/B and X/Y (match the button positions)</string>
     <string name="face_layout_direct">Keep names (A is A, B is B, X is X, Y is Y)</string>
     <string name="controller_connected">%1$s connected as Player %2$d</string>
