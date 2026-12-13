@@ -76,6 +76,10 @@ object ControllerAutoMapper {
         if (device == null || device.isVirtual)
             return false
 
+        // FIX: Ignore uinput virtual nodes (like uinput-xiaomi) that cause ghost controllers
+        if (device.name?.contains("uinput", ignoreCase = true) == true)
+            return false
+
         val sources = device.sources
         return (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
     }
