@@ -81,17 +81,4 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
-
-    <style name="AppTheme.Colorful" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:colorBackground">@color/skyzu_colorful_bg</item>
-        <item name="colorSurface">@color/skyzu_colorful_surface</item>
-        <item name="colorSurfaceVariant">@color/skyzu_colorful_dock</item>
-        <item name="colorOnBackground">@color/skyzu_colorful_on_bg</item>
-        <item name="colorOnSurface">@color/skyzu_colorful_on_bg</item>
-        <item name="colorPrimary">@color/skyzu_colorful_accent</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-    </style>
 </resources>

@@ -10,18 +10,12 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-/**
- * Sintetiza sons curtos e suaves estilo console Nintendo Switch sem precisar de arquivos externos.
- */
 object ConsoleSoundManager {
     private val scope = CoroutineScope(Dispatchers.Default)
 
     fun playMove() = playTone(freqStart = 520.0, freqEnd = 620.0, durationMs = 28, volume = 0.14f)
-
     fun playSelect() = playTone(freqStart = 660.0, freqEnd = 980.0, durationMs = 55, volume = 0.18f)
-
     fun playBack() = playTone(freqStart = 540.0, freqEnd = 360.0, durationMs = 45, volume = 0.15f)
-
     fun playLaunch() = playTone(freqStart = 523.25, freqEnd = 1046.5, durationMs = 110, volume = 0.22f)
 
     private fun playTone(freqStart : Double, freqEnd : Double, durationMs : Int, volume : Float) {

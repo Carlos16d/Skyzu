@@ -68,7 +68,7 @@
     <color name="md_theme_dark_outlineVariant">#44474F</color>
     <color name="md_theme_dark_scrim">#000000</color>
 
-    <!-- Skyzu Console UI Themes -->
+    <!-- 3 Temas Oficiais Skyzu Switch 2 -->
     <color name="skyzu_white_bg">#F2F2F5</color>
     <color name="skyzu_white_surface">#FFFFFF</color>
     <color name="skyzu_white_dock">#E6E6EC</color>
@@ -86,10 +86,4 @@
     <color name="skyzu_oled_dock">#141418</color>
     <color name="skyzu_oled_on_bg">#FFFFFF</color>
     <color name="skyzu_oled_accent">#00E5FF</color>
-
-    <color name="skyzu_colorful_bg">#14182E</color>
-    <color name="skyzu_colorful_surface">#1F2647</color>
-    <color name="skyzu_colorful_dock">#252E54</color>
-    <color name="skyzu_colorful_on_bg">#FFFFFF</color>
-    <color name="skyzu_colorful_accent">#FF3D5A</color>
 </resources>

@@ -3,6 +3,8 @@ package org.stratoemu.strato.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -22,22 +24,90 @@ import org.stratoemu.strato.settings.EmulationSettings
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GpuDriverHelper
 import org.stratoemu.strato.utils.GpuDriverInstallResult
+import org.stratoemu.strato.utils.ProfileManager
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/**
- * Diálogos rápidos da interface Console:
- * 1. Tela & Gráficos (Modo Dock 1080p, Aspect Ratio, 120Hz, Triple Buffering, etc.)
- * 2. Baixar & Selecionar Drivers GPU (baseado no Xenolith: Adreno Turnip, Mali PanVK, Xclipse RADV)
- * 3. Mods & Cheats (baseado no jadyx: GameBanana API + nx-cheats-db + CNX)
- */
 object ConsoleDialogs {
 
     // =========================================================================
-    // 1. CONFIGURAÇÕES DE TELA & GRÁFICOS
+    // 0. PERFIL DO USUÁRIO (Foto + Nome + Avatares Switch)
     // =========================================================================
-    fun showDisplayGraphicsDialog(context : Context, selectedGame : AppItem?) {
+    fun showProfileDialog(context : Context, onPickGallery : () -> Unit, onProfileUpdated : () -> Unit) {
+        val pad = (16 * context.resources.displayMetrics.density).toInt()
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+
+        val nameInput = EditText(context).apply {
+            hint = "Nome do usuário"
+            setText(ProfileManager.getUserName(context))
+            setSingleLine(true)
+        }
+        container.addView(nameInput)
+
+        val avatars = ProfileManager.listAssetAvatars(context)
+        val avatarTitle = TextView(context).apply {
+            text = "Escolha um avatar (${avatars.size} disponíveis):"
+            setPadding(0, 18, 0, 10)
+        }
+        container.addView(avatarTitle)
+
+        var dialogRef : androidx.appcompat.app.AlertDialog? = null
+        val cellSize = (54 * context.resources.displayMetrics.density).toInt()
+        val gridHeight = (220 * context.resources.displayMetrics.density).toInt()
+
+        val gridView = android.widget.GridView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gridHeight)
+            numColumns = 6
+            verticalSpacing = (6 * context.resources.displayMetrics.density).toInt()
+            horizontalSpacing = (6 * context.resources.displayMetrics.density).toInt()
+            adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = avatars.size
+                override fun getItem(position : Int) = avatars[position]
+                override fun getItemId(position : Int) = position.toLong()
+                override fun getView(position : Int, convertView : android.view.View?, parent : android.view.ViewGroup?) : android.view.View {
+                    val iv = (convertView as? ImageView) ?: ImageView(context).apply {
+                        layoutParams = android.widget.AbsListView.LayoutParams(cellSize, cellSize)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                    }
+                    iv.setImageBitmap(ProfileManager.loadAssetAvatar(context, avatars[position]))
+                    return iv
+                }
+            }
+            setOnItemClickListener { _, _, position, _ ->
+                ConsoleSoundManager.playSelect()
+                ProfileManager.setUserName(context, nameInput.text.toString())
+                ProfileManager.setAssetAvatar(context, avatars[position])
+                onProfileUpdated()
+                dialogRef?.dismiss()
+            }
+        }
+        container.addView(gridView)
+
+        dialogRef = MaterialAlertDialogBuilder(context)
+            .setTitle("Perfil do Usuário")
+            .setView(container)
+            .setNeutralButton("Foto da Galeria") { _, _ ->
+                ConsoleSoundManager.playSelect()
+                ProfileManager.setUserName(context, nameInput.text.toString())
+                onPickGallery()
+            }
+            .setPositiveButton("Salvar") { _, _ ->
+                ConsoleSoundManager.playSelect()
+                ProfileManager.setUserName(context, nameInput.text.toString())
+                onProfileUpdated()
+            }
+            .setNegativeButton("Cancelar") { _, _ -> ConsoleSoundManager.playBack() }
+            .show()
+    }
+
+    // =========================================================================
+    // 1. TELA & GRÁFICOS + ROTAÇÃO AUTOMÁTICA
+    // =========================================================================
+    fun showDisplayGraphicsDialog(context : Context, onOrientationChanged : (Boolean) -> Unit) {
         val settings = EmulationSettings.global
         val pad = (20 * context.resources.displayMetrics.density).toInt()
         val container = LinearLayout(context).apply {
@@ -56,6 +126,15 @@ object ConsoleDialogs {
                 }
             }
             container.addView(row)
+        }
+
+        addSwitch(
+            "Rotação Automática (Vertical/Paisagem)",
+            "Permite girar a interface para modo vertical além de paisagem",
+            ProfileManager.isAutoRotateEnabled(context)
+        ) { enabled ->
+            ProfileManager.setAutoRotateEnabled(context, enabled)
+            onOrientationChanged(enabled)
         }
 
         addSwitch("Modo Dock (1080p)", "Aumenta a resolução interna para modo TV/Dock", settings.isDocked) {
@@ -95,14 +174,14 @@ object ConsoleDialogs {
         container.addView(aspectTitle)
 
         MaterialAlertDialogBuilder(context)
-            .setTitle("Tela & Gráficos (Global)")
+            .setTitle("Tela & Gráficos")
             .setView(ScrollView(context).apply { addView(container) })
             .setPositiveButton("Fechar") { _, _ -> ConsoleSoundManager.playBack() }
             .show()
     }
 
     // =========================================================================
-    // 2. DRIVERS GPU (Selecionar instalados + Baixar lista estilo Xenolith)
+    // 2. DRIVERS GPU (Selecionar + Baixar lista estilo Xenolith)
     // =========================================================================
     private data class RemoteDriver(val repo : String, val name : String, val url : String)
 
@@ -244,7 +323,7 @@ object ConsoleDialogs {
     }
 
     // =========================================================================
-    // 3. MODS & CHEATS (GameBanana + nx-cheats-db estilo jadyx)
+    // 3. MODS & CHEATS (GameBanana + nx-cheats-db + CNX)
     // =========================================================================
     private data class RemoteEntry(val label : String, val url : String)
 

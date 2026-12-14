@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skyzu</string>
+    <string name="settings">Configurações</string>
+    <string name="refresh">Atualizar</string>
+    <string name="share_logs">Compartilhar Logs</string>
+    <string name="logs_not_found">Logs não encontrados</string>
+    <string name="searching_roms">Buscando jogos...</string>
+    <string name="no_rom">Nenhum jogo encontrado</string>
+    <string name="error">Erro</string>
+    <string name="content">Conteúdo</string>
+    <string name="appearance">Aparência</string>
+    <string name="theme">Tema</string>
+    <string name="app_language">Idioma do Aplicativo</string>
+    <string name="app_language_default">Padrão do Sistema</string>
+    <string name="layout_type">Estilo da Interface</string>
+    <string name="sort_apps_by">Ordenar Jogos</string>
+    <string name="search_location">Pasta de ROMs</string>
+    <string name="prod_keys">Chaves de Produção (prod.keys)</string>
+    <string name="title_keys">Chaves de Título (title.keys)</string>
+    <string name="firmware">Firmware</string>
+    <string name="save_data_manager">Gerenciador de Saves</string>
+</resources>
