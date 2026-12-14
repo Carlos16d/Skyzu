@@ -3,8 +3,10 @@ package org.stratoemu.strato.utils
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.widget.ImageView
+import com.google.android.material.card.MaterialCardView
 import org.stratoemu.strato.R
 import java.io.File
 import java.io.FileOutputStream
@@ -13,8 +15,20 @@ object ProfileManager {
     private const val PREFS = "skyzu_console_prefs"
     private const val KEY_NAME = "profile_name"
     private const val KEY_AVATAR_ASSET = "profile_avatar_asset"
+    private const val KEY_AVATAR_BG = "profile_avatar_bg"
     private const val KEY_CUSTOM_PHOTO = "profile_custom_photo"
     private const val KEY_AUTO_ROTATE = "console_auto_rotate"
+
+    val avatarBgColors = listOf(
+        Color.parseColor("#E53935"),
+        Color.parseColor("#1E88E5"),
+        Color.parseColor("#43A047"),
+        Color.parseColor("#FDD835"),
+        Color.parseColor("#8E24AA"),
+        Color.parseColor("#FB8C00"),
+        Color.parseColor("#FFFFFF"),
+        Color.parseColor("#1E1E24")
+    )
 
     fun listAssetAvatars(context : Context) : List<String> = try {
         context.assets.list("avatars")?.filter { it.endsWith(".png", ignoreCase = true) }?.sorted() ?: emptyList()
@@ -33,6 +47,13 @@ object ProfileManager {
 
     fun setUserName(context : Context, name : String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_NAME, name.ifBlank { "Jogador 1" }).apply()
+    }
+
+    fun getAvatarBgColor(context : Context) : Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_AVATAR_BG, avatarBgColors[1])
+
+    fun setAvatarBgColor(context : Context, color : Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_AVATAR_BG, color).apply()
     }
 
     fun setAssetAvatar(context : Context, filename : String) {
@@ -68,7 +89,8 @@ object ProfileManager {
         }
     }
 
-    fun applyAvatar(context : Context, imageView : ImageView) {
+    fun applyAvatar(context : Context, imageView : ImageView, cardView : MaterialCardView? = null) {
+        cardView?.setCardBackgroundColor(getAvatarBgColor(context))
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val useCustom = prefs.getBoolean(KEY_CUSTOM_PHOTO, false)
         val file = File(context.filesDir, "user_avatar.png")

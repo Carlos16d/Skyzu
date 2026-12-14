@@ -36,8 +36,11 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            tools:ignore="LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -49,19 +52,25 @@
             android:exported="true"
             android:label="@string/settings"
             android:launchMode="singleTop"
-            android:parentActivityName=".MainActivity">
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="sensorLandscape"
+            tools:ignore="LockedOrientationActivity">
         </activity>
 
         <activity
             android:name=".input.ControllerActivity"
             android:exported="true"
-            android:parentActivityName=".settings.SettingsActivity">
+            android:parentActivityName=".settings.SettingsActivity"
+            android:screenOrientation="sensorLandscape"
+            tools:ignore="LockedOrientationActivity">
         </activity>
 
         <activity
             android:name=".preference.GpuDriverActivity"
             android:exported="true"
-            android:parentActivityName=".settings.SettingsActivity">
+            android:parentActivityName=".settings.SettingsActivity"
+            android:screenOrientation="sensorLandscape"
+            tools:ignore="LockedOrientationActivity">
         </activity>
 
         <activity
@@ -83,34 +92,16 @@
 
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
-
                 <category android:name="android.intent.category.BROWSABLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-
-                <data
-                    android:mimeType="application/nro"
-                    android:pathPattern=".*\\.nro"
-                    android:scheme="content"
-                    tools:ignore="AppLinkUrlError" />
+                <data android:mimeType="application/nro" android:pathPattern=".*\\.nro" android:scheme="content" tools:ignore="AppLinkUrlError" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-
-                <data
-                    android:mimeType="text/plain"
-                    android:pathPattern=".*\\.nro"
-                    android:scheme="content"
-                    tools:ignore="IntentFilterUniqueDataAttributes" />
-                <data
-                    android:mimeType="application/octet-stream"
-                    android:pathPattern=".*\\.nro"
-                    android:scheme="content"
-                    tools:ignore="IntentFilterUniqueDataAttributes" />
-                <data
-                    android:mimeType="application/nro"
-                    android:scheme="content"
-                    tools:ignore="IntentFilterUniqueDataAttributes" />
+                <data android:mimeType="text/plain" android:pathPattern=".*\\.nro" android:scheme="content" tools:ignore="IntentFilterUniqueDataAttributes" />
+                <data android:mimeType="application/octet-stream" android:pathPattern=".*\\.nro" android:scheme="content" tools:ignore="IntentFilterUniqueDataAttributes" />
+                <data android:mimeType="application/nro" android:scheme="content" tools:ignore="IntentFilterUniqueDataAttributes" />
             </intent-filter>
         </activity>
 
@@ -129,13 +120,9 @@
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"
             android:exported="false">
-            <meta-data
-                android:name="autoStoreLocales"
-                android:value="true" />
+            <meta-data android:name="autoStoreLocales" android:value="true" />
         </service>
 
-        <meta-data
-            android:name="com.android.graphics.injectLayers.enable"
-            android:value="true" />
+        <meta-data android:name="com.android.graphics.injectLayers.enable" android:value="true" />
     </application>
 </manifest>

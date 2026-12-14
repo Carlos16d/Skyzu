@@ -41,23 +41,68 @@ object ConsoleDialogs {
             setPadding(pad, pad / 2, pad, 0)
         }
 
+        val nameRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
         val nameInput = EditText(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             hint = "Nome do usuário"
             setText(ProfileManager.getUserName(context))
             setSingleLine(true)
         }
-        container.addView(nameInput)
+        val kbdBtn = com.google.android.material.button.MaterialButton(context).apply {
+            text = "Teclado Controle"
+            setOnClickListener {
+                ConsoleSoundManager.playSelect()
+                ConsoleKeyboardDialog.show(context, nameInput.text.toString()) { newName ->
+                    nameInput.setText(newName)
+                    ProfileManager.setUserName(context, newName)
+                    onProfileUpdated()
+                }
+            }
+        }
+        nameRow.addView(nameInput)
+        nameRow.addView(kbdBtn)
+        container.addView(nameRow)
+
+        val bgTitle = TextView(context).apply {
+            text = "Cor de fundo do avatar:"
+            setPadding(0, 12, 0, 6)
+        }
+        container.addView(bgTitle)
+
+        val bgRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val swatchSize = (32 * context.resources.displayMetrics.density).toInt()
+        ProfileManager.avatarBgColors.forEach { color ->
+            val swatch = android.view.View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(swatchSize, swatchSize).apply { setMargins(6, 0, 6, 0) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(3, android.graphics.Color.GRAY)
+                }
+                setOnClickListener {
+                    ConsoleSoundManager.playSelect()
+                    ProfileManager.setAvatarBgColor(context, color)
+                    onProfileUpdated()
+                }
+            }
+            bgRow.addView(swatch)
+        }
+        container.addView(android.widget.HorizontalScrollView(context).apply { addView(bgRow) })
 
         val avatars = ProfileManager.listAssetAvatars(context)
         val avatarTitle = TextView(context).apply {
             text = "Escolha um avatar (${avatars.size} disponíveis):"
-            setPadding(0, 18, 0, 10)
+            setPadding(0, 14, 0, 8)
         }
         container.addView(avatarTitle)
 
         var dialogRef : androidx.appcompat.app.AlertDialog? = null
         val cellSize = (54 * context.resources.displayMetrics.density).toInt()
-        val gridHeight = (220 * context.resources.displayMetrics.density).toInt()
+        val gridHeight = (180 * context.resources.displayMetrics.density).toInt()
+        val currentBg = ProfileManager.getAvatarBgColor(context)
 
         val gridView = android.widget.GridView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gridHeight)
@@ -72,7 +117,9 @@ object ConsoleDialogs {
                     val iv = (convertView as? ImageView) ?: ImageView(context).apply {
                         layoutParams = android.widget.AbsListView.LayoutParams(cellSize, cellSize)
                         scaleType = ImageView.ScaleType.CENTER_CROP
+                        setPadding(4, 4, 4, 4)
                     }
+                    iv.setBackgroundColor(currentBg)
                     iv.setImageBitmap(ProfileManager.loadAssetAvatar(context, avatars[position]))
                     return iv
                 }
@@ -119,7 +166,8 @@ object ConsoleDialogs {
             val row = MaterialSwitch(context).apply {
                 text = "$title\n$subtitle"
                 isChecked = initial
-                setPadding(0, 12, 0, 12)
+                setPadding(16, 12, 16, 12)
+                setBackgroundResource(org.stratoemu.strato.R.drawable.bg_console_focus_item)
                 setOnCheckedChangeListener { _, checked ->
                     ConsoleSoundManager.playSelect()
                     onChange(checked)

@@ -9,7 +9,7 @@
     android:layout_marginHorizontal="4dp"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:focusable="true"
+    android:focusable="false"
     android:padding="10dp">
 
     <!-- Borda externa Switch 2 (não corta a arte do jogo) -->

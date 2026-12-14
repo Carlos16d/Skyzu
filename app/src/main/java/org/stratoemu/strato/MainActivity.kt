@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
@@ -73,6 +74,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var focusedDockIndex = 0
 
     private var inputManager : InputManager? = null
+    private var lastStickMoveTime = 0L
 
     private val dockLabels = listOf(
         "Controles",
@@ -130,7 +132,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         onClick = ::selectStartGame,
         onLongClick = ::selectShowGameDialog,
         onSelected = ::selectConsoleItem,
-        isSelectedProvider = { candidate -> selectedGame?.key() == candidate.key() }
+        isSelectedProvider = { candidate -> focusZone == FocusZone.GAMES && selectedGame?.key() == candidate.key() }
     )
 
     override fun onCreate(savedInstanceState : Bundle?) {
@@ -214,7 +216,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun refreshProfileUi() {
         binding.consoleProfileName.text = ProfileManager.getUserName(this)
-        ProfileManager.applyAvatar(this, binding.consoleProfileAvatar)
+        ProfileManager.applyAvatar(this, binding.consoleProfileAvatar, binding.consoleProfileCard)
     }
 
     private fun setupConsoleDock() {
@@ -305,6 +307,40 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
     }
 
+
+    private fun refreshFocusVisuals() {
+        val strokePx = (2.5f * resources.displayMetrics.density).toInt()
+        val isProfile = focusZone == FocusZone.PROFILE
+        binding.consoleProfileCard.strokeWidth = if (isProfile) strokePx else 0
+        binding.consoleProfileCard.animate().scaleX(if (isProfile) 1.12f else 1.0f).scaleY(if (isProfile) 1.12f else 1.0f).setDuration(130).start()
+        updateDockHighlight(focusedDockIndex, animate = true)
+        if (selectedGameIndex in adapter.currentItems.indices) {
+            adapter.notifyItemChanged(selectedGameIndex)
+        }
+    }
+
+    override fun onGenericMotionEvent(event : MotionEvent?) : Boolean {
+        if (event != null && (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && event.action == MotionEvent.ACTION_MOVE) {
+            val now = System.currentTimeMillis()
+            if (now - lastStickMoveTime < 180L) return true
+            val axisX = event.getAxisValue(MotionEvent.AXIS_X)
+            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val axisY = event.getAxisValue(MotionEvent.AXIS_Y)
+            val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+
+            val dx = if (kotlin.math.abs(hatX) > 0.5f) hatX else axisX
+            val dy = if (kotlin.math.abs(hatY) > 0.5f) hatY else axisY
+
+            when {
+                dx < -0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT, null) }
+                dx > 0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, null) }
+                dy < -0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_UP, null) }
+                dy > 0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_DOWN, null) }
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
     override fun onKeyDown(keyCode : Int, event : KeyEvent?) : Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -344,13 +380,13 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (focusZone == FocusZone.PROFILE) {
                     focusZone = FocusZone.GAMES
-                    binding.consoleProfileCard.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start()
                     ConsoleSoundManager.playMove()
+                    refreshFocusVisuals()
                     return true
                 } else if (focusZone == FocusZone.GAMES) {
                     focusZone = FocusZone.DOCK
                     ConsoleSoundManager.playMove()
-                    updateDockHighlight(focusedDockIndex, animate = true)
+                    refreshFocusVisuals()
                     return true
                 }
             }
@@ -358,12 +394,12 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 if (focusZone == FocusZone.DOCK) {
                     focusZone = FocusZone.GAMES
                     ConsoleSoundManager.playMove()
-                    updateDockHighlight(focusedDockIndex, animate = true)
+                    refreshFocusVisuals()
                     return true
                 } else if (focusZone == FocusZone.GAMES) {
                     focusZone = FocusZone.PROFILE
-                    binding.consoleProfileCard.animate().scaleX(1.15f).scaleY(1.15f).setDuration(140).start()
                     ConsoleSoundManager.playMove()
+                    refreshFocusVisuals()
                     return true
                 }
             }
@@ -389,8 +425,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             KeyEvent.KEYCODE_BUTTON_B -> {
                 if (focusZone != FocusZone.GAMES) {
                     focusZone = FocusZone.GAMES
-                    binding.consoleProfileCard.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start()
-                    updateDockHighlight(focusedDockIndex, animate = true)
+                    refreshFocusVisuals()
                     ConsoleSoundManager.playBack()
                     return true
                 }
