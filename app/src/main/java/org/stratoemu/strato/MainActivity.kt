@@ -16,6 +16,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -47,7 +49,7 @@ import org.stratoemu.strato.loader.LoaderResult
 import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.settings.EmulationSettings
 import org.stratoemu.strato.settings.SettingsActivity
-import org.stratoemu.strato.ui.ConsoleDialogs
+import org.stratoemu.strato.ui.ConsoleMenuOverlay
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GpuDriverHelper
 import org.stratoemu.strato.utils.ProfileManager
@@ -221,10 +223,10 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun setupConsoleDock() {
         val actions = listOf<() -> Unit>(
-            { startActivity(Intent(this, ControllerActivity::class.java)) },
-            { ConsoleDialogs.showDisplayGraphicsDialog(this) { applyOrientationPreference() } },
-            { ConsoleDialogs.showDriversMenuDialog(this) },
-            { ConsoleDialogs.showModsCheatsDialog(this, selectedGame) },
+            { ConsoleMenuOverlay.showControllersScreen(this) },
+            { ConsoleMenuOverlay.showDisplayGraphicsScreen(this) { applyOrientationPreference() } },
+            { ConsoleMenuOverlay.showDriversScreen(this) },
+            { ConsoleMenuOverlay.showModsCheatsScreen(this, selectedGame) },
             { documentPicker.launch(null) },
             { loadRoms(false) },
             { settingsCallback.launch(Intent(this, SettingsActivity::class.java)) }
@@ -248,7 +250,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         binding.profileButton.setOnClickListener {
             ConsoleSoundManager.playSelect()
-            ConsoleDialogs.showProfileDialog(
+            ConsoleMenuOverlay.showProfileScreen(
                 context = this,
                 onPickGallery = { profileImagePicker.launch("image/*") },
                 onProfileUpdated = { refreshProfileUi() }
@@ -319,10 +321,38 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
     }
 
+
+    private val repeatHandler = Handler(Looper.getMainLooper())
+    private var heldKeyCode : Int = 0
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            if (heldKeyCode != 0) {
+                handleDirectionKey(heldKeyCode)
+                repeatHandler.postDelayed(this, 105L)
+            }
+        }
+    }
+
+    private fun startHoldRepeat(keyCode : Int) {
+        if (heldKeyCode == keyCode) return
+        stopHoldRepeat()
+        heldKeyCode = keyCode
+        handleDirectionKey(keyCode)
+        repeatHandler.postDelayed(repeatRunnable, 260L)
+    }
+
+    private fun stopHoldRepeat() {
+        heldKeyCode = 0
+        repeatHandler.removeCallbacks(repeatRunnable)
+    }
+
+    override fun onKeyUp(keyCode : Int, event : KeyEvent?) : Boolean {
+        if (keyCode == heldKeyCode) stopHoldRepeat()
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onGenericMotionEvent(event : MotionEvent?) : Boolean {
         if (event != null && (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && event.action == MotionEvent.ACTION_MOVE) {
-            val now = System.currentTimeMillis()
-            if (now - lastStickMoveTime < 180L) return true
             val axisX = event.getAxisValue(MotionEvent.AXIS_X)
             val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
             val axisY = event.getAxisValue(MotionEvent.AXIS_Y)
@@ -332,16 +362,17 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             val dy = if (kotlin.math.abs(hatY) > 0.5f) hatY else axisY
 
             when {
-                dx < -0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT, null) }
-                dx > 0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, null) }
-                dy < -0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_UP, null) }
-                dy > 0.55f -> { lastStickMoveTime = now; return onKeyDown(KeyEvent.KEYCODE_DPAD_DOWN, null) }
+                dx < -0.55f -> { startHoldRepeat(KeyEvent.KEYCODE_DPAD_LEFT); return true }
+                dx > 0.55f -> { startHoldRepeat(KeyEvent.KEYCODE_DPAD_RIGHT); return true }
+                dy < -0.55f -> { startHoldRepeat(KeyEvent.KEYCODE_DPAD_UP); return true }
+                dy > 0.55f -> { startHoldRepeat(KeyEvent.KEYCODE_DPAD_DOWN); return true }
+                else -> stopHoldRepeat()
             }
         }
         return super.onGenericMotionEvent(event)
     }
 
-    override fun onKeyDown(keyCode : Int, event : KeyEvent?) : Boolean {
+    private fun handleDirectionKey(keyCode : Int) : Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (focusZone == FocusZone.DOCK) {
@@ -403,6 +434,16 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     return true
                 }
             }
+        }
+        return false
+    }
+
+    override fun onKeyDown(keyCode : Int, event : KeyEvent?) : Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            return handleDirectionKey(keyCode)
+        }
+        when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 when (focusZone) {
                     FocusZone.DOCK -> {
@@ -439,7 +480,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
                 ConsoleSoundManager.playSelect()
-                ConsoleDialogs.showModsCheatsDialog(this, selectedGame)
+                ConsoleMenuOverlay.showModsCheatsScreen(this, selectedGame)
                 return true
             }
         }

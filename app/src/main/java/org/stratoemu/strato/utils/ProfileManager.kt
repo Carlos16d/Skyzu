@@ -31,7 +31,7 @@ object ProfileManager {
     )
 
     fun listAssetAvatars(context : Context) : List<String> = try {
-        context.assets.list("avatars")?.filter { it.endsWith(".png", ignoreCase = true) }?.sorted() ?: emptyList()
+        context.assets.list("avatars")?.filter { it.endsWith(".webp", ignoreCase = true) || it.endsWith(".png", ignoreCase = true) }?.sorted() ?: emptyList()
     } catch (_ : Exception) {
         emptyList()
     }
@@ -101,7 +101,8 @@ object ProfileManager {
                 return
             }
         }
-        val assetName = prefs.getString(KEY_AVATAR_ASSET, "avatar_000.png") ?: "avatar_000.png"
+        val defaultAvatar = listAssetAvatars(context).firstOrNull() ?: "avatar_000.webp"
+        val assetName = prefs.getString(KEY_AVATAR_ASSET, defaultAvatar) ?: defaultAvatar
         val assetBmp = loadAssetAvatar(context, assetName)
         if (assetBmp != null) {
             imageView.setImageBitmap(assetBmp)
