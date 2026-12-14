@@ -27,7 +27,7 @@
             android:layout_height="match_parent"
             android:contentDescription="@string/app_name"
             android:scaleType="centerCrop"
-            tools:src="@mipmap/ic_launcher" />
+            tools:src="@drawable/ic_console_profile" />
 
         <TextView android:id="@+id/text_title" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
         <TextView android:id="@+id/text_version" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />

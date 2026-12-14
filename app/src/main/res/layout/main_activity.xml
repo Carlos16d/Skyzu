@@ -249,7 +249,7 @@
                     android:layout_height="match_parent"
                     android:contentDescription="@string/app_name"
                     android:padding="5dp"
-                    android:src="@mipmap/ic_launcher" />
+                    android:src="@drawable/ic_console_profile" />
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
