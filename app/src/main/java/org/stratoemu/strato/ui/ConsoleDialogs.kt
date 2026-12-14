@@ -47,8 +47,7 @@ object ConsoleDialogs {
 
         fun addSwitch(title : String, subtitle : String, initial : Boolean, onChange : (Boolean) -> Unit) {
             val row = MaterialSwitch(context).apply {
-                text = "$title
-$subtitle"
+                text = "$title\n$subtitle"
                 isChecked = initial
                 setPadding(0, 12, 0, 12)
                 setOnCheckedChangeListener { _, checked ->
@@ -348,16 +347,13 @@ $subtitle"
                 val keys = json.keys()
                 while (keys.hasNext()) {
                     val buildId = keys.next()
-                    sb.append("Build: $buildId
-")
+                    sb.append("Build: $buildId\n")
                     val section = json.optJSONObject(buildId) ?: continue
                     val cheatKeys = section.keys()
                     while (cheatKeys.hasNext()) {
-                        sb.append(" • ${cheatKeys.next()}
-")
+                        sb.append(" • ${cheatKeys.next()}\n")
                     }
-                    sb.append("
-")
+                    sb.append("\n")
                 }
                 summary = sb.toString()
             } catch (_ : Exception) {
