@@ -3,13 +3,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/item_click_layout"
-    android:layout_width="136dp"
-    android:layout_height="136dp"
+    android:layout_width="132dp"
+    android:layout_height="132dp"
+    android:layout_gravity="center_vertical"
     android:layout_marginHorizontal="8dp"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:focusable="true"
-    android:focusableInTouchMode="true">
+    android:focusable="true">
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/item_card"
@@ -29,22 +29,8 @@
             android:scaleType="centerCrop"
             tools:src="@mipmap/ic_launcher" />
 
-        <TextView
-            android:id="@+id/text_title"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/text_version"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/text_author"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
+        <TextView android:id="@+id/text_title" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <TextView android:id="@+id/text_version" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <TextView android:id="@+id/text_author" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
     </com.google.android.material.card.MaterialCardView>
 </FrameLayout>

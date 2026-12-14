@@ -69,28 +69,24 @@
     <color name="md_theme_dark_scrim">#000000</color>
 
     <!-- Skyzu Console UI Themes -->
-    <!-- 1. Branco (Estilo Switch 2 Light) -->
     <color name="skyzu_white_bg">#F2F2F5</color>
     <color name="skyzu_white_surface">#FFFFFF</color>
-    <color name="skyzu_white_dock">#E9E9EE</color>
+    <color name="skyzu_white_dock">#E6E6EC</color>
     <color name="skyzu_white_on_bg">#1A1A1E</color>
     <color name="skyzu_white_accent">#0066FF</color>
 
-    <!-- 2. Cinza (Estilo Switch Dark Clássico) -->
     <color name="skyzu_gray_bg">#2D2D30</color>
     <color name="skyzu_gray_surface">#3A3A3F</color>
-    <color name="skyzu_gray_dock">#35353A</color>
+    <color name="skyzu_gray_dock">#35353B</color>
     <color name="skyzu_gray_on_bg">#F2F2F7</color>
     <color name="skyzu_gray_accent">#00C2FF</color>
 
-    <!-- 3. Preto OLED -->
     <color name="skyzu_oled_bg">#000000</color>
     <color name="skyzu_oled_surface">#0F0F12</color>
     <color name="skyzu_oled_dock">#141418</color>
     <color name="skyzu_oled_on_bg">#FFFFFF</color>
     <color name="skyzu_oled_accent">#00E5FF</color>
 
-    <!-- 4. Colorido (Base Vibrante + Dinâmico por jogo) -->
     <color name="skyzu_colorful_bg">#14182E</color>
     <color name="skyzu_colorful_surface">#1F2647</color>
     <color name="skyzu_colorful_dock">#252E54</color>

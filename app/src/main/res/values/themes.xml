@@ -31,7 +31,7 @@
     </style>
 
     <style name="BaseAppTheme" parent="ColorAppTheme">
-        <item name="android:statusBarColor">?android:attr/colorBackground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="chipChoiceStyle">@style/ChipChoice</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.App.MaterialAlertDialog</item>
@@ -47,7 +47,6 @@
         <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 
-    <!-- Temas extras da interface Skyzu Console -->
     <style name="AppTheme.White" parent="AppTheme">
         <item name="android:colorBackground">@color/skyzu_white_bg</item>
         <item name="colorSurface">@color/skyzu_white_surface</item>
@@ -64,7 +63,7 @@
         <item name="colorOnBackground">@color/skyzu_gray_on_bg</item>
         <item name="colorOnSurface">@color/skyzu_gray_on_bg</item>
         <item name="colorPrimary">@color/skyzu_gray_accent</item>
-        <item name="android:statusBarColor">@color/skyzu_gray_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
@@ -77,7 +76,7 @@
         <item name="colorOnBackground">@color/skyzu_oled_on_bg</item>
         <item name="colorOnSurface">@color/skyzu_oled_on_bg</item>
         <item name="colorPrimary">@color/skyzu_oled_accent</item>
-        <item name="android:statusBarColor">@color/skyzu_oled_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>

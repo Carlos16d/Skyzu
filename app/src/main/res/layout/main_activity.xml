@@ -76,7 +76,6 @@
                         android:layout_marginEnd="16dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/settings"
-                        android:padding="5dp"
                         app:layout_constraintBottom_toBottomOf="@id/sub_text"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintTop_toTopOf="@id/title_text"
@@ -156,16 +155,16 @@
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
-    <!-- ==================== INTERFACE CONSOLE (Estilo 1 e Estilo 2) ==================== -->
+    <!-- ==================== INTERFACE CONSOLE FULLSCREEN (Estilos 1 e 2) ==================== -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/console_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fitsSystemWindows="true"
+        android:fitsSystemWindows="false"
         android:visibility="gone"
         tools:visibility="visible">
 
-        <!-- Hero Banner (Visível no Estilo 2 e no tema Colorido) -->
+        <!-- Hero Banner (Estilo 2) -->
         <FrameLayout
             android:id="@+id/hero_banner_container"
             android:layout_width="0dp"
@@ -179,7 +178,7 @@
                 android:id="@+id/hero_banner_image"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:alpha="0.35"
+                android:alpha="0.32"
                 android:scaleType="centerCrop" />
 
             <View
@@ -192,8 +191,8 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|start"
                 android:orientation="vertical"
-                android:paddingHorizontal="28dp"
-                android:paddingBottom="16dp">
+                android:paddingHorizontal="36dp"
+                android:paddingBottom="14dp">
 
                 <TextView
                     android:id="@+id/hero_game_title"
@@ -223,15 +222,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            app:layout_constraintGuide_percent="0.50" />
+            app:layout_constraintGuide_percent="0.48" />
 
-        <!-- Barra Superior (Avatar + Relógio + Bateria) -->
+        <!-- Barra Superior Fullscreen (Avatar + Nome + Relógio + Wi-Fi + Bateria) -->
         <LinearLayout
             android:id="@+id/console_top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:paddingHorizontal="24dp"
+            android:paddingHorizontal="32dp"
             android:paddingTop="14dp"
             app:layout_constraintTop_toTopOf="parent">
 
@@ -245,13 +244,12 @@
                 app:strokeColor="?attr/colorPrimary"
                 app:strokeWidth="1.5dp">
 
-                <!-- CORRIGIDO AQUI: Usando o ícone padrão do Android para não dar erro de build -->
                 <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:padding="6dp"
-                    android:src="@android:drawable/sym_def_app_icon"
-                    android:contentDescription="@string/app_name" />
+                    android:contentDescription="@string/app_name"
+                    android:padding="5dp"
+                    android:src="@mipmap/ic_launcher" />
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
@@ -263,9 +261,9 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="?attr/colorOnBackground"
-                android:textSize="18sp"
+                android:textSize="19sp"
                 android:textStyle="bold"
-                tools:text="Mario Kart" />
+                tools:text="Mario Kart World" />
 
             <TextClock
                 android:id="@+id/console_clock"
@@ -281,9 +279,10 @@
                 android:id="@+id/console_battery_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="14dp"
                 android:textColor="?attr/colorOnBackground"
                 android:textSize="14sp"
+                android:textStyle="bold"
                 tools:text="100%" />
         </LinearLayout>
 
@@ -294,7 +293,8 @@
             android:layout_height="0dp"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:paddingHorizontal="36dp"
+            android:overScrollMode="never"
+            android:paddingHorizontal="44dp"
             app:layout_constraintBottom_toTopOf="@id/console_dock_card"
             app:layout_constraintTop_toBottomOf="@id/console_top_bar" />
 
@@ -311,15 +311,15 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="@id/console_app_list" />
 
-        <!-- Dock Flutuante Inferior (Estilo 1) -->
+        <!-- Dock Flutuante Inferior com Ícones Coloridos -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/console_dock_card"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:layout_marginBottom="10dp"
+            android:layout_height="58dp"
+            android:layout_marginBottom="6dp"
             app:cardBackgroundColor="?attr/colorSurfaceVariant"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="6dp"
+            app:cardCornerRadius="29dp"
+            app:cardElevation="8dp"
             app:layout_constraintBottom_toTopOf="@id/console_dock_label"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -333,44 +333,81 @@
                 android:paddingHorizontal="14dp">
 
                 <ImageButton
-                    android:id="@+id/dock_btn_refresh"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginHorizontal="6dp"
+                    android:id="@+id/dock_btn_controllers"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/refresh"
-                    app:srcCompat="@drawable/ic_refresh"
-                    app:tint="?attr/colorOnSurface" />
+                    android:contentDescription="Controles"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_controllers" />
+
+                <ImageButton
+                    android:id="@+id/dock_btn_display"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Tela e Gráficos"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_display" />
+
+                <ImageButton
+                    android:id="@+id/dock_btn_drivers"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Drivers GPU"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_drivers" />
+
+                <ImageButton
+                    android:id="@+id/dock_btn_mods"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Mods e Cheats"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_mods" />
 
                 <ImageButton
                     android:id="@+id/dock_btn_folder"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginHorizontal="6dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/search_location"
-                    app:srcCompat="@android:drawable/ic_menu_add"
-                    app:tint="?attr/colorOnSurface" />
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_folder" />
 
                 <ImageButton
-                    android:id="@+id/dock_btn_logs"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginHorizontal="6dp"
+                    android:id="@+id/dock_btn_refresh"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/share_logs"
-                    app:srcCompat="@drawable/ic_log"
-                    app:tint="?attr/colorOnSurface" />
+                    android:contentDescription="@string/refresh"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_refresh" />
 
                 <ImageButton
                     android:id="@+id/dock_btn_settings"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginHorizontal="6dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="5dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/settings"
-                    app:srcCompat="@drawable/ic_settings"
-                    app:tint="?attr/colorOnSurface" />
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_dock_settings" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -378,36 +415,68 @@
             android:id="@+id/console_dock_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
+            android:layout_marginBottom="10dp"
             android:textColor="?attr/colorPrimary"
             android:textSize="13sp"
             android:textStyle="bold"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            tools:text="Configurações" />
+            tools:text="Drivers GPU" />
+
+        <!-- Indicador de Controle (Canto Inferior Esquerdo) -->
+        <LinearLayout
+            android:id="@+id/console_controller_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="32dp"
+            android:layout_marginBottom="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
+
+            <ImageView
+                android:id="@+id/console_controller_icon"
+                android:layout_width="26dp"
+                android:layout_height="22dp"
+                android:contentDescription="Controle conectado"
+                app:srcCompat="@drawable/ic_controller_handheld" />
+
+            <TextView
+                android:id="@+id/console_controller_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:alpha="0.8"
+                android:textColor="?attr/colorOnBackground"
+                android:textSize="12sp"
+                tools:text="Portátil" />
+        </LinearLayout>
 
         <!-- Dicas de botões (Canto Inferior Direito) -->
         <LinearLayout
             android:id="@+id/console_hints"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="24dp"
-            android:layout_marginBottom="14dp"
+            android:layout_marginEnd="32dp"
+            android:layout_marginBottom="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
 
             <TextView
+                android:id="@+id/hint_options"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="14dp"
-                android:text="X Opções"
+                android:text="+ Opções"
                 android:textColor="?attr/colorOnBackground"
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/hint_start"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="A Iniciar"

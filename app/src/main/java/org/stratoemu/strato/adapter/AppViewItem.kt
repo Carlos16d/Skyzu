@@ -24,6 +24,7 @@ import org.stratoemu.strato.databinding.AppItemGridCompactBinding
 import org.stratoemu.strato.databinding.AppItemLinearBinding
 import org.stratoemu.strato.databinding.AppItemSwitchBannerBinding
 import org.stratoemu.strato.databinding.AppItemSwitchDockBinding
+import org.stratoemu.strato.utils.ConsoleSoundManager
 
 sealed class LayoutType(val builder : (parent : ViewGroup) -> ViewBinding) {
     object List : LayoutType({ ListBinding(it) })
@@ -97,7 +98,8 @@ class AppViewItem(
     val item : AppItem,
     private val onClick : InteractionFunction,
     private val onLongClick : InteractionFunction,
-    private val onFocusChanged : ((appItem : AppItem) -> Unit)? = null
+    private val onSelected : ((appItem : AppItem) -> Unit)? = null,
+    private val isSelectedProvider : ((appItem : AppItem) -> Boolean)? = null
 ) : GenericListItem<LayoutBinding<*>>() {
 
     override fun getViewBindingFactory() = LayoutBindingFactory(layoutType)
@@ -119,25 +121,42 @@ class AppViewItem(
 
         val clickView = binding.root.findViewById<View>(R.id.item_click_layout)
         val cardView = binding.root.findViewById<MaterialCardView>(R.id.item_card)
+        val isConsole = layoutType == LayoutType.SwitchDock || layoutType == LayoutType.SwitchBanner
 
-        val handleClicks = { view : View ->
-            view.setOnClickListener {
-                onFocusChanged?.invoke(item)
-                onClick.invoke(item)
+        if (isConsole) {
+            val selected = isSelectedProvider?.invoke(item) == true
+            val strokePx = (3.5f * binding.root.resources.displayMetrics.density).toInt()
+            cardView?.strokeWidth = if (selected) strokePx else 0
+            clickView.scaleX = if (selected) 1.06f else 1.0f
+            clickView.scaleY = if (selected) 1.06f else 1.0f
+
+            clickView.setOnClickListener {
+                if (isSelectedProvider?.invoke(item) == true) {
+                    ConsoleSoundManager.playLaunch()
+                    onClick.invoke(item)
+                } else {
+                    ConsoleSoundManager.playMove()
+                    onSelected?.invoke(item)
+                }
             }
-            view.setOnLongClickListener { true.also { onLongClick.invoke(item) } }
-        }
-
-        handleClicks(clickView)
-        cardView?.let { handleClicks(it) }
-
-        if (layoutType == LayoutType.SwitchDock || layoutType == LayoutType.SwitchBanner) {
-            val strokePx = (3 * binding.root.resources.displayMetrics.density).toInt()
-            clickView.setOnFocusChangeListener { v, hasFocus ->
-                cardView?.strokeWidth = if (hasFocus) strokePx else 0
-                v.animate().scaleX(if (hasFocus) 1.07f else 1.0f).scaleY(if (hasFocus) 1.07f else 1.0f).setDuration(140).start()
-                if (hasFocus) onFocusChanged?.invoke(item)
+            clickView.setOnLongClickListener {
+                ConsoleSoundManager.playSelect()
+                onLongClick.invoke(item)
+                true
             }
+            clickView.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && isSelectedProvider?.invoke(item) != true) {
+                    ConsoleSoundManager.playMove()
+                    onSelected?.invoke(item)
+                }
+            }
+        } else {
+            val handleClicks = { view : View ->
+                view.setOnClickListener { onClick.invoke(item) }
+                view.setOnLongClickListener { true.also { onLongClick.invoke(item) } }
+            }
+            handleClicks(clickView)
+            cardView?.let { handleClicks(it) }
         }
     }
 
