@@ -117,7 +117,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
     /**
      * @notes Roughly based on https://github.com/yuzu-emu/yuzu/blob/4ffbbc534884841f9a5536e57539bf3d1642af26/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp#L127
      */
-    static Shader::RuntimeInfo MakeRuntimeInfo(const PackedPipelineState &packedState, Shader::IR::Program &program, Shader::IR::Program *lastProgram, bool hasGeometry) {
+    static Shader::RuntimeInfo MakeRuntimeInfo(const PackedPipelineState &packedState, Shader::IR::Program &program, Shader::IR::Program *lastProgram, bool hasGeometry, bool supportsDualSrcBlend) {
         Shader::RuntimeInfo info;
         if (lastProgram) {
             info.previous_stage_stores = lastProgram->info.stores;
@@ -158,6 +158,25 @@ namespace skyline::gpu::interconnect::maxwell3d {
                 if (packedState.alphaTestEnable) {
                     info.alpha_test_func = packedState.GetAlphaFunc();
                     info.alpha_test_reference = packedState.alphaRef;
+                }
+
+                if (supportsDualSrcBlend) {
+                    // The blend factors that use the second source need the first two color outputs to be the two sources of the first attachment (fixes the eyes in Skyward Sword HD)
+                    const auto &blend{packedState.attachmentBlendStates[0]};
+                    auto usesSecondSource{[](u32 factor) {
+                        switch (static_cast<vk::BlendFactor>(factor)) {
+                            case vk::BlendFactor::eSrc1Color:
+                            case vk::BlendFactor::eOneMinusSrc1Color:
+                            case vk::BlendFactor::eSrc1Alpha:
+                            case vk::BlendFactor::eOneMinusSrc1Alpha:
+                                return true;
+                            default:
+                                return false;
+                        }
+                    }};
+                    info.dual_source_blend = blend.blendEnable &&
+                        (usesSecondSource(blend.srcColorBlendFactor) || usesSecondSource(blend.dstColorBlendFactor) ||
+                         usesSecondSource(blend.srcAlphaBlendFactor) || usesSecondSource(blend.dstAlphaBlendFactor));
                 }
 
                 break;
@@ -249,7 +268,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
             if (!packedState.shaderHashes[i] && !(i == stageIdx(PipelineStage::Geometry) && layerConversionSourceProgram))
                 continue;
 
-            auto runtimeInfo{MakeRuntimeInfo(packedState, programs[i], lastProgram, hasGeometry)};
+            auto runtimeInfo{MakeRuntimeInfo(packedState, programs[i], lastProgram, hasGeometry, gpu.traits.supportsDualSrcBlend)};
             shaderStages[i - (i >= 1 ? 1 : 0)] = {ConvertVkShaderStage(pipelineStage(i)),
                                                   gpu.shader->CompileShader(runtimeInfo, programs[i], bindings, packedState.shaderHashes[i]),
                                                   programs[i].info};

@@ -10,6 +10,7 @@
 #include <kernel/types/KEvent.h>
 #include <services/hosbinder/GraphicBufferProducer.h>
 #include "texture/texture.h"
+#include "post_process.h"
 
 struct ANativeWindow;
 
@@ -45,6 +46,19 @@ namespace skyline::gpu {
         std::array<std::shared_ptr<FenceCycle>, MaxSwapchainImageCount> frameFences{}; //!< Array of fences used to wait on the GPU for copying of swapchain images to be completed, indexed by `frameIndex`
         size_t frameIndex{}; //!< The index of the next semaphore/fence to be used for acquiring swapchain images
         size_t swapchainImageCount{}; //!< The number of images in the current swapchain
+
+        std::unique_ptr<PostProcessor> postProcessor; //!< Draws the frames with upscaling, anti-aliasing and sharpening, created when it is first needed
+        bool postProcessorFailed{}; //!< If the post-processor couldn't be created, in which case the frames are copied as they are
+
+        /**
+         * @return The post-processing that the user selected in the settings
+         */
+        post_process::Config GetPostProcessConfig();
+
+        /**
+         * @return If the post-processor can be used, it is created if it wasn't already
+         */
+        bool EnsurePostProcessor();
 
         i64 frameTimestamp{}; //!< The timestamp of the last frame being shown in nanoseconds
         i64 averageFrametimeNs{}; //!< The average time between frames in nanoseconds

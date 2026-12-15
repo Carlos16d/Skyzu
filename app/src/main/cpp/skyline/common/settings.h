@@ -70,6 +70,12 @@ namespace skyline {
 
         // Display
         Setting<bool> forceTripleBuffering; //!< If the presentation engine should always triple buffer even if the swapchain supports double buffering
+
+        // Post-processing of the frames that are presented
+        Setting<u32> upscalerMode; //!< 0 = none, 1 = bilinear, 2 = AMD FSR 1.0
+        Setting<u32> upscalerPreset; //!< 0 = performance, 1 = quality, 2 = max sharpness
+        Setting<u32> antiAliasingMode; //!< 0 = none, 1 = FXAA
+        Setting<u32> outputScalePercent; //!< The size of the presented image as a percentage of the size of the frame of the game, 100 = the same size
         Setting<bool> disableFrameThrottling; //!< Allow the guest to submit frames without any blocking calls
         Setting<bool> disableShaderCache;  //!< Prevents cached shaders from being loaded and disables caching of new shaders
 

@@ -54,6 +54,18 @@ class EmulationSettings private constructor(context : Context, prefName : String
     var freeGuestTextureMemory by sharedPreferences(context, true, prefName = prefName)
     var disableShaderCache by sharedPreferences(context, false, prefName = prefName)
 
+    // Post-processing of the frames that are presented
+    var upscalerMode by sharedPreferences(context, 0, prefName = prefName) // 0 = off, 1 = bilinear, 2 = AMD FSR 1.0
+    var upscalerPreset by sharedPreferences(context, 1, prefName = prefName) // 0 = performance, 1 = quality, 2 = max sharpness
+    var antiAliasingMode by sharedPreferences(context, 0, prefName = prefName) // 0 = off, 1 = FXAA
+    var outputScaleIndex by sharedPreferences(context, 0, prefName = prefName) // The position in OUTPUT_SCALES_PERCENT
+
+    /**
+     * The size of the presented image as a percentage of the size of the frame of the game
+     */
+    val outputScalePercent : Int
+        get() = OUTPUT_SCALES_PERCENT.getOrElse(outputScaleIndex) { 100 }
+
     // Hacks
     var enableFastGpuReadbackHack by sharedPreferences(context, false, prefName = prefName)
     var enableFastReadbackWrites by sharedPreferences(context, false, prefName = prefName)
@@ -82,6 +94,11 @@ class EmulationSettings private constructor(context : Context, prefName : String
 
     companion object {
         const val SYSTEM_GPU_DRIVER = "system"
+
+        /**
+         * The sizes that the output can have, as a percentage of the size of the frame of the game
+         */
+        val OUTPUT_SCALES_PERCENT = listOf(100, 125, 150, 175, 200, 250, 300, 350, 400)
 
         /**
          * The global emulation settings instance

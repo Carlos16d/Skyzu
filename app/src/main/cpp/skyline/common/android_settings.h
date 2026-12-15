@@ -38,6 +38,10 @@ namespace skyline {
             systemRegion = ktSettings.GetInt<skyline::region::RegionCode>("systemRegion");
             isInternetEnabled = ktSettings.GetBool("isInternetEnabled");
             forceTripleBuffering = ktSettings.GetBool("forceTripleBuffering");
+            upscalerMode = ktSettings.GetInt<u32>("upscalerMode");
+            upscalerPreset = ktSettings.GetInt<u32>("upscalerPreset");
+            antiAliasingMode = ktSettings.GetInt<u32>("antiAliasingMode");
+            outputScalePercent = ktSettings.GetInt<u32>("outputScalePercent");
             disableFrameThrottling = ktSettings.GetBool("disableFrameThrottling");
             gpuDriver = ktSettings.GetString("gpuDriver");
             gpuDriverLibraryName = ktSettings.GetString("gpuDriverLibraryName");

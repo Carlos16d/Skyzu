@@ -5,6 +5,7 @@
 #include <android/choreographer.h>
 #include <common/settings.h>
 #include <common/signal.h>
+#include <os.h>
 #include <jvm.h>
 #include <gpu.h>
 #include <soc.h>
@@ -93,6 +94,33 @@ namespace skyline::gpu {
         }
     }
 
+    post_process::Config PresentationEngine::GetPostProcessConfig() {
+        auto &settings{*state.settings};
+        return {
+            .upscaler = static_cast<post_process::Upscaler>(std::min<u32>(*settings.upscalerMode, 2)),
+            .preset = static_cast<post_process::Preset>(std::min<u32>(*settings.upscalerPreset, 2)),
+            .antiAliasing = static_cast<post_process::AntiAliasing>(std::min<u32>(*settings.antiAliasingMode, 1)),
+            .outputScalePercent = std::clamp<u32>(*settings.outputScalePercent, 50, 400),
+        };
+    }
+
+    bool PresentationEngine::EnsurePostProcessor() {
+        if (postProcessor)
+            return true;
+        if (postProcessorFailed)
+            return false;
+
+        try {
+            postProcessor = std::make_unique<PostProcessor>(gpu, state.os->assetFileSystem);
+            LOGI("Post-processing is enabled");
+            return true;
+        } catch (const std::exception &e) {
+            LOGE("Post-processing is not available, the frames are presented as they are: {}", e.what());
+            postProcessorFailed = true;
+            return false;
+        }
+    }
+
     void PresentationEngine::PresentFrame(const PresentableFrame &frame) {
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
@@ -102,14 +130,29 @@ namespace skyline::gpu {
         std::scoped_lock textureLock(*frame.textureView);
 
         auto texture{frame.textureView->texture};
-        if (frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent)
-            UpdateSwapchain(frame.textureView->format, texture->dimensions);
+        // With post-processing the frame is drawn at the size of the output, instead of the window compositor scaling it from the size of the frame of the game
+        auto postProcessConfig{GetPostProcessConfig()};
+        bool postProcess{postProcessConfig.IsEnabled() && EnsurePostProcessor()};
+        texture::Dimensions outputDimensions{texture->dimensions};
+        if (postProcess)
+            outputDimensions = post_process::GetOutputExtent(postProcessConfig, {texture->dimensions.width, texture->dimensions.height}, vkSurfaceCapabilities.maxImageExtent);
+
+        if (frame.textureView->format != swapchainFormat || outputDimensions != swapchainExtent)
+            UpdateSwapchain(frame.textureView->format, outputDimensions);
 
         int result;
-        if (frame.crop && frame.crop != windowCrop) {
-            if ((result = window->perform(window, NATIVE_WINDOW_SET_CROP, &frame.crop)))
-                throw exception("Setting the layer crop to ({}-{})x({}-{}) failed with {}", frame.crop.left, frame.crop.right, frame.crop.top, frame.crop.bottom, result);
-            windowCrop = frame.crop;
+        auto crop{frame.crop};
+        if (crop && (outputDimensions.width != texture->dimensions.width || outputDimensions.height != texture->dimensions.height)) {
+            // The crop is in pixels of the image that is presented, so it has to be scaled along with the image
+            crop.left = static_cast<i32>(static_cast<i64>(crop.left) * outputDimensions.width / texture->dimensions.width);
+            crop.right = static_cast<i32>(static_cast<i64>(crop.right) * outputDimensions.width / texture->dimensions.width);
+            crop.top = static_cast<i32>(static_cast<i64>(crop.top) * outputDimensions.height / texture->dimensions.height);
+            crop.bottom = static_cast<i32>(static_cast<i64>(crop.bottom) * outputDimensions.height / texture->dimensions.height);
+        }
+        if (crop && crop != windowCrop) {
+            if ((result = window->perform(window, NATIVE_WINDOW_SET_CROP, &crop)))
+                throw exception("Setting the layer crop to ({}-{})x({}-{}) failed with {}", crop.left, crop.right, crop.top, crop.bottom, result);
+            windowCrop = crop;
         }
 
         if (frame.scalingMode != NativeWindowScalingMode::Freeze && windowScalingMode != frame.scalingMode) {
@@ -141,11 +184,15 @@ namespace skyline::gpu {
         auto &presentSemaphore{presentSemaphores[nextImage.second]};
 
         texture->SynchronizeHost();
-        nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
-            .aspectMask = vk::ImageAspectFlagBits::eColor,
-            .levelCount = 1,
-            .layerCount = 1,
-        });
+        if (postProcess) {
+            postProcessor->Process(frame.textureView, nextImageTexture, *acquireSemaphore, *presentSemaphore, postProcessConfig);
+        } else {
+            nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .levelCount = 1,
+                .layerCount = 1,
+            });
+        }
 
         frameFence = nextImageTexture->cycle;
 
@@ -302,6 +349,9 @@ namespace skyline::gpu {
         if (std::find(modes.begin(), modes.end(), requestedMode) == modes.end())
             throw exception("Swapchain doesn't support present mode: {}", vk::to_string(requestedMode));
 
+        if (postProcessor)
+            postProcessor->ResetSwapchain(); // It refers to the images of the swapchain that is about to be replaced
+
         vkSwapchain.emplace(gpu.vkDevice, vk::SwapchainCreateInfoKHR{
             .surface = **vkSurface,
             .minImageCount = minImageCount,
@@ -344,6 +394,8 @@ namespace skyline::gpu {
         if (!env->IsSameObject(newSurface, nullptr))
             jSurface = env->NewGlobalRef(newSurface);
 
+        if (postProcessor)
+            postProcessor->ResetSwapchain();
         vkSwapchain.reset();
 
         if (jSurface) {

@@ -20,4 +20,8 @@
     <string name="title_keys">Chaves de Título (title.keys)</string>
     <string name="firmware">Firmware</string>
     <string name="save_data_manager">Gerenciador de Saves</string>
+    <string name="upscaler_mode">Upscaler (Super Resolução)</string>
+    <string name="upscaler_preset">Predefinição do Upscaler</string>
+    <string name="anti_aliasing_mode">Anti-aliasing (Suavização)</string>
+    <string name="output_scale">Resolução de Saída</string>
 </resources>

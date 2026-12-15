@@ -669,6 +669,64 @@ object ConsoleMenuOverlay {
         listCol.addView(aspectRow)
         rows.add(ConsoleRow("Proporção de Tela", null, aspectRow, cycleAspect))
 
+        fun addCycleOption(title : String, subtitle : String, options : Array<String>, initialIdx : Int, onChange : (Int) -> Unit) {
+            var currentIdx = initialIdx.coerceIn(0, options.lastIndex)
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+            }
+            val textCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(context).apply { text = title; textSize = 15f; setTextColor(textColor) })
+            textCol.addView(TextView(context).apply { text = subtitle; textSize = 12f; setTextColor(textColor); alpha = 0.7f })
+            val valView = TextView(context).apply {
+                text = options[currentIdx]
+                textSize = 14f
+                setTextColor(accentColor)
+            }
+            row.addView(textCol)
+            row.addView(valView)
+            val cycleAction = {
+                currentIdx = (currentIdx + 1) % options.size
+                valView.text = options[currentIdx]
+                onChange(currentIdx)
+            }
+            row.setOnClickListener { ConsoleSoundManager.playSelect(); cycleAction() }
+            listCol.addView(row)
+            rows.add(ConsoleRow(title, subtitle, row, cycleAction))
+        }
+
+        addCycleOption(
+            "Upscaler (Pós-processamento)",
+            "Melhora nitidez da imagem com Bilinear ou AMD FSR 1.0",
+            arrayOf("Desligado", "Bilinear", "AMD FSR 1.0"),
+            settings.upscalerMode
+        ) { settings.upscalerMode = it }
+
+        addCycleOption(
+            "Predefinição do Upscaler (FSR)",
+            "Equilíbrio entre suavidade e nitidez nas bordas",
+            arrayOf("Desempenho", "Qualidade", "Nitidez Máxima"),
+            settings.upscalerPreset
+        ) { settings.upscalerPreset = it }
+
+        addCycleOption(
+            "Anti-aliasing (Suavização)",
+            "Reduz serrilhados usando filtro FXAA",
+            arrayOf("Desligado", "FXAA"),
+            settings.antiAliasingMode
+        ) { settings.antiAliasingMode = it }
+
+        addCycleOption(
+            "Resolução de Saída",
+            "Escala final do quadro apresentado em relação ao jogo",
+            arrayOf("1.0x (Nativa)", "1.25x", "1.5x", "1.75x", "2.0x", "2.5x", "3.0x", "3.5x", "4.0x"),
+            settings.outputScaleIndex
+        ) { settings.outputScaleIndex = it }
+
         body.addView(ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
             addView(listCol)

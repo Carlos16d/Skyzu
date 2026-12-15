@@ -39,6 +39,12 @@ data class NativeSettings(
     var freeGuestTextureMemory : Boolean,
     var disableShaderCache : Boolean,
 
+    // Post-processing
+    var upscalerMode : Int,
+    var upscalerPreset : Int,
+    var antiAliasingMode : Int,
+    var outputScalePercent : Int,
+
     // Hacks
     var enableFastGpuReadbackHack : Boolean,
     var enableFastReadbackWrites : Boolean,
@@ -66,6 +72,10 @@ data class NativeSettings(
         pref.forceMaxGpuClocks,
         pref.freeGuestTextureMemory,
         pref.disableShaderCache,
+        pref.upscalerMode,
+        pref.upscalerPreset,
+        pref.antiAliasingMode,
+        pref.outputScalePercent,
         pref.enableFastGpuReadbackHack,
         pref.enableFastReadbackWrites,
         pref.disableSubgroupShuffle,

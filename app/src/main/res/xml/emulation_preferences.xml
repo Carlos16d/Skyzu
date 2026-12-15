@@ -66,6 +66,30 @@
             app:key="aspect_ratio"
             app:title="@string/aspect_ratio"
             app:useSimpleSummaryProvider="true" />
+        <org.stratoemu.strato.preference.IntegerListPreference
+            android:defaultValue="0"
+            android:entries="@array/upscaler_modes"
+            app:key="upscaler_mode"
+            app:title="@string/upscaler_mode"
+            app:useSimpleSummaryProvider="true" />
+        <org.stratoemu.strato.preference.IntegerListPreference
+            android:defaultValue="1"
+            android:entries="@array/upscaler_presets"
+            app:key="upscaler_preset"
+            app:title="@string/upscaler_preset"
+            app:useSimpleSummaryProvider="true" />
+        <org.stratoemu.strato.preference.IntegerListPreference
+            android:defaultValue="0"
+            android:entries="@array/anti_aliasing_modes"
+            app:key="anti_aliasing_mode"
+            app:title="@string/anti_aliasing_mode"
+            app:useSimpleSummaryProvider="true" />
+        <org.stratoemu.strato.preference.IntegerListPreference
+            android:defaultValue="0"
+            android:entries="@array/output_scales"
+            app:key="output_scale_index"
+            app:title="@string/output_scale"
+            app:useSimpleSummaryProvider="true" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
             android:summaryOff="@string/respect_display_cutout_disabled"

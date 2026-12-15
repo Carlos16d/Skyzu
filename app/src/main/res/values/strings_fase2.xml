@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upscaler_mode">Upscaler</string>
+    <string name="upscaler_preset">Upscaler preset</string>
+    <string name="anti_aliasing_mode">Anti-aliasing</string>
+    <string name="output_scale">Output resolution</string>
+</resources>
