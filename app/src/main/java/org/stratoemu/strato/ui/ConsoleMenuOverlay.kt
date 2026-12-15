@@ -2104,7 +2104,7 @@ object ConsoleMenuOverlay {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         rightContainer.addView(rightPane)
-        body.addView(leftScroll)
+        body.addView(leftPane)
         body.addView(rightContainer)
 
         val categories = listOf(
