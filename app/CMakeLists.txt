@@ -129,6 +129,14 @@ function(target_link_libraries_system target)
     endforeach (library)
 endfunction(target_link_libraries_system)
 
+# Aplica os arquivos da Fase 2 dentro do submodulo shader_compiler antes do build (evita conflito de submodulo no GitHub Actions)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/shader_compiler_fase2/runtime_info.h"
+               "${CMAKE_CURRENT_SOURCE_DIR}/libraries/shader_compiler/runtime_info.h" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/shader_compiler_fase2/backend/spirv/emit_spirv_special.cpp"
+               "${CMAKE_CURRENT_SOURCE_DIR}/libraries/shader_compiler/backend/spirv/emit_spirv_special.cpp" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/shader_compiler_fase2/backend/spirv/spirv_emit_context.cpp"
+               "${CMAKE_CURRENT_SOURCE_DIR}/libraries/shader_compiler/backend/spirv/spirv_emit_context.cpp" COPYONLY)
+
 add_subdirectory("libraries/shader_compiler")
 target_include_directories(shader_recompiler PUBLIC "libraries/shader_compiler/include")
 target_link_libraries_system(shader_recompiler Boost::intrusive Boost::container range-v3)
