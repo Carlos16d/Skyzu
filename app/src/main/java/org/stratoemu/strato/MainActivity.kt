@@ -154,10 +154,11 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             for (uri in uris) {
                 val res = ContentInstaller.installUpdate(applicationContext, tid, uri)
                 if (res.success) {
-                    if (res.isUpdate) updates++ else dlc++
+                    updates += res.updates
+                    dlc += res.dlc
                 } else {
                     failures++
-                    if (firstError == null) firstError = res.message
+                    if (firstError == null) firstError = res.error
                 }
             }
             runOnUiThread {
@@ -188,7 +189,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         Thread {
             var installed = 0
             for (uri in uris) {
-                if (ContentInstaller.installMod(applicationContext, tid, uri).success) installed++
+                if (ContentInstaller.installMod(applicationContext, tid, uri)) installed++
             }
             runOnUiThread {
                 progress.dismiss()

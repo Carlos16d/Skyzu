@@ -131,7 +131,9 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
             return
         }
         emulationSettings = item.titleId?.let { EmulationSettings.forEmulation(it) } ?: EmulationSettings.global
-        inputHandler = InputHandler(inputManager, this)
+        inputHandler = InputHandler(inputManager, emulationSettings)
+        inputHandler.initializeControllers()
+        inputHandler.initialiseMotionSensors(this)
         androidInputManager = getSystemService(INPUT_SERVICE) as AndroidInputManager
 
         SuspendedGameStore.activeItem = item
@@ -513,12 +515,12 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
                     event.metaState, event.buttonState, event.xPrecision, event.yPrecision,
                     event.deviceId, event.edgeFlags, event.source, event.flags
                 )
-                val handled = inputHandler.onGenericMotionEvent(filtered)
+                val handled = inputHandler.handleMotionEvent(filtered)
                 filtered.recycle()
                 if (handled) return true
             }
         }
-        return inputHandler.onGenericMotionEvent(event) || super.dispatchGenericMotionEvent(event)
+        return inputHandler.handleMotionEvent(event) || super.dispatchGenericMotionEvent(event)
     }
 
     override fun dispatchKeyEvent(event : KeyEvent) : Boolean {
@@ -531,7 +533,7 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
             if (isMenuOpen) closeInGameMenu() else openInGameMenu()
             return true
         }
-        return inputHandler.onKeyEvent(event) || super.dispatchKeyEvent(event)
+        return inputHandler.handleKeyEvent(event) || super.dispatchKeyEvent(event)
     }
 
     override fun surfaceCreated(holder : SurfaceHolder) {
@@ -609,7 +611,7 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
         }
     }
 
-    override fun onInputDeviceAdded(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
-    override fun onInputDeviceRemoved(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
+    override fun onInputDeviceAdded(deviceId : Int) = runOnUiThread { inputHandler.initializeController(deviceId); syncVirtualControlsVisibility() }
+    override fun onInputDeviceRemoved(deviceId : Int) = runOnUiThread { inputHandler.initializeControllers(); syncVirtualControlsVisibility() }
     override fun onInputDeviceChanged(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
 }

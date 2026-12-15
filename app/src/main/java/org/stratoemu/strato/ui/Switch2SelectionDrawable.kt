@@ -170,8 +170,10 @@ class Switch2SelectionDrawable(
             applyToView(view, true, cornerRadiusDp, strokeWidthDp, isCircle, fillColor)
         }
 
-        fun clearFrom(view : View) {
-            applyToView(view, false)
+        fun clearFrom(view : View, fallback : Drawable? = null) {
+            val prev = view.background
+            if (prev is Switch2SelectionDrawable) prev.stopAnimation()
+            view.background = fallback
         }
     }
 }
