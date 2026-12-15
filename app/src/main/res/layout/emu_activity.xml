@@ -58,8 +58,8 @@
             android:layout_marginTop="10dp"
             android:alpha="0.55"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/pause"
-            app:srcCompat="@drawable/ic_pause" />
+            android:contentDescription="Menu / Pausar"
+            app:srcCompat="@android:drawable/ic_media_pause" />
 
         <ImageButton
             android:id="@+id/on_screen_controller_toggle"
@@ -71,7 +71,7 @@
             android:alpha="0.55"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Alternar Controles"
-            app:srcCompat="@drawable/ic_controller" />
+            app:srcCompat="@drawable/ic_controller_pro" />
     </FrameLayout>
 
     <FrameLayout

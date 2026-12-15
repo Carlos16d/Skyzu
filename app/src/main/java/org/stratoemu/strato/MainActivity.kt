@@ -539,7 +539,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun promptCloseSuspendedSoftware(item : AppItem) {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Fechar o software em uso?")
-            .setMessage("Deseja encerrar "${item.title}"? Progresso não salvo será perdido.")
+            .setMessage("Deseja encerrar \"${item.title}\"? Progresso não salvo será perdido.")
             .setPositiveButton("Fechar") { _, _ ->
                 ConsoleSoundManager.playBack()
                 SuspendedGameStore.requestCloseActive()

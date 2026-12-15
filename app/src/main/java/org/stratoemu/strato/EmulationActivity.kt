@@ -130,7 +130,7 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
             finish()
             return
         }
-        emulationSettings = EmulationSettings.forApp(item)
+        emulationSettings = item.titleId?.let { EmulationSettings.forEmulation(it) } ?: EmulationSettings.global
         inputHandler = InputHandler(inputManager, this)
         androidInputManager = getSystemService(INPUT_SERVICE) as AndroidInputManager
 
@@ -408,19 +408,19 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
             applyHudVisibility()
         }
         val upscalerNames = arrayOf("Desligado", "Bilinear", "FSR 1.0")
-        val curUp = emulationSettings.upscalerType.coerceIn(0, upscalerNames.lastIndex)
+        val curUp = emulationSettings.upscalerMode.coerceIn(0, upscalerNames.lastIndex)
         optionRow("Upscaler", upscalerNames[curUp]) {
-            emulationSettings.upscalerType = (curUp + 1) % upscalerNames.size
+            emulationSettings.upscalerMode = (curUp + 1) % upscalerNames.size
             buildInGameMenuContent()
         }
-        val fsrPresets = arrayOf("Ultra Qualidade", "Qualidade", "Equilibrado", "Desempenho")
-        val curFsr = emulationSettings.fsrPreset.coerceIn(0, fsrPresets.lastIndex)
+        val fsrPresets = arrayOf("Desempenho", "Qualidade", "Nitidez Máxima")
+        val curFsr = emulationSettings.upscalerPreset.coerceIn(0, fsrPresets.lastIndex)
         optionRow("Predefinição FSR", fsrPresets[curFsr]) {
-            emulationSettings.fsrPreset = (curFsr + 1) % fsrPresets.size
+            emulationSettings.upscalerPreset = (curFsr + 1) % fsrPresets.size
             buildInGameMenuContent()
         }
-        toggleRow("Filtro FXAA (Anti-Aliasing)", emulationSettings.fxaaEnabled) {
-            emulationSettings.fxaaEnabled = it
+        toggleRow("Filtro FXAA (Anti-Aliasing)", emulationSettings.antiAliasingMode == 1) {
+            emulationSettings.antiAliasingMode = if (it) 1 else 0
         }
 
         // 3. Controles
