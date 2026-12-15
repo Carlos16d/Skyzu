@@ -7,7 +7,12 @@ package org.stratoemu.strato
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
+import android.widget.Toast
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -18,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -50,9 +56,13 @@ import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.settings.EmulationSettings
 import org.stratoemu.strato.settings.SettingsActivity
 import org.stratoemu.strato.ui.ConsoleMenuOverlay
+import org.stratoemu.strato.ui.Switch2SelectionDrawable
+import org.stratoemu.strato.utils.ContentInstaller
+import org.stratoemu.strato.utils.SaveManagementUtils
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GpuDriverHelper
 import org.stratoemu.strato.utils.ProfileManager
+import org.stratoemu.strato.utils.SuspendedGameStore
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -101,7 +111,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
             if (level >= 0 && scale > 0) {
-                binding.consoleBatteryText.text = "${(level * 100) / scale}%"
+                binding.consoleBatteryPill.levelPct = (level * 100) / scale
             }
         }
     }
@@ -117,6 +127,150 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private val profileImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && ProfileManager.saveCustomPhoto(this, uri)) {
             refreshProfileUi()
+        }
+    }
+
+    private var pendingPickerItem : AppItem? = null
+    private var pendingPickerDone : (() -> Unit)? = null
+
+    private val dlcPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val item = pendingPickerItem ?: return@registerForActivityResult
+        val tid = item.titleId ?: return@registerForActivityResult
+        val onDone = pendingPickerDone
+        pendingPickerItem = null
+        pendingPickerDone = null
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+
+        val progress = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setMessage(R.string.installing_package)
+            .setCancelable(false)
+            .show()
+
+        Thread {
+            var updates = 0
+            var dlc = 0
+            var failures = 0
+            var firstError : String? = null
+            for (uri in uris) {
+                val res = ContentInstaller.installUpdate(applicationContext, tid, uri)
+                if (res.success) {
+                    if (res.isUpdate) updates++ else dlc++
+                } else {
+                    failures++
+                    if (firstError == null) firstError = res.message
+                }
+            }
+            runOnUiThread {
+                progress.dismiss()
+                if (failures == 0) {
+                    Toast.makeText(this, getString(R.string.package_installed_details, updates, dlc), Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, getString(R.string.package_install_partial, updates, dlc, failures, firstError ?: ""), Toast.LENGTH_LONG).show()
+                }
+                onDone?.invoke()
+            }
+        }.start()
+    }
+
+    private val modPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val item = pendingPickerItem ?: return@registerForActivityResult
+        val tid = item.titleId ?: return@registerForActivityResult
+        val onDone = pendingPickerDone
+        pendingPickerItem = null
+        pendingPickerDone = null
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+
+        val progress = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setMessage(R.string.installing_package)
+            .setCancelable(false)
+            .show()
+
+        Thread {
+            var installed = 0
+            for (uri in uris) {
+                if (ContentInstaller.installMod(applicationContext, tid, uri).success) installed++
+            }
+            runOnUiThread {
+                progress.dismiss()
+                if (installed > 0) {
+                    Toast.makeText(this, getString(R.string.mods_installed_count, installed), Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, R.string.package_install_failed, Toast.LENGTH_SHORT).show()
+                }
+                onDone?.invoke()
+            }
+        }.start()
+    }
+
+    private val saveImportPicker = SaveManagementUtils.registerDocumentPicker(this) {
+        pendingPickerDone?.invoke()
+        pendingPickerDone = null
+    }
+
+    private val saveExportLauncher = SaveManagementUtils.registerStartForResultExportSave(this)
+
+    private val gameOptionsCallbacks = object : ConsoleMenuOverlay.GameOptionsCallbacks {
+        override fun onLaunchGame(item : AppItem) {
+            if (item.loaderResult == LoaderResult.Success) {
+                val intent = Intent(this@MainActivity, EmulationActivity::class.java).apply {
+                    putExtra(AppItemTag, item)
+                    putExtra(EmulationActivity.ReturnToMainTag, true)
+                    if (SuspendedGameStore.isPlaying(item)) {
+                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    }
+                }
+                startActivity(intent)
+            }
+        }
+
+        override fun onOpenGameSettings(item : AppItem) {
+            if (item.loaderResult == LoaderResult.Success) {
+                settingsCallback.launch(Intent(this@MainActivity, SettingsActivity::class.java).apply {
+                    putExtra(AppItemTag, item)
+                })
+            }
+        }
+
+        override fun onPickDlcUpdate(item : AppItem, onDone : () -> Unit) {
+            pendingPickerItem = item
+            pendingPickerDone = onDone
+            dlcPicker.launch(arrayOf("*/*"))
+        }
+
+        override fun onPickMod(item : AppItem, onDone : () -> Unit) {
+            pendingPickerItem = item
+            pendingPickerDone = onDone
+            modPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+        }
+
+        override fun onImportSave(item : AppItem, onDone : () -> Unit) {
+            pendingPickerDone = onDone
+            SaveManagementUtils.importSave(saveImportPicker)
+        }
+
+        override fun onExportSave(item : AppItem) {
+            val tid = item.titleId ?: return
+            val ver = ContentInstaller.getInstalledVersion(this@MainActivity, tid)?.takeIf { it.isNotBlank() } ?: item.version ?: ""
+            SaveManagementUtils.exportSave(this@MainActivity, saveExportLauncher, tid, "${item.title} (v$ver) [$tid]")
+        }
+
+        override fun onPinShortcut(item : AppItem) {
+            val shortcutManager = getSystemService(ShortcutManager::class.java)
+            if (shortcutManager != null && shortcutManager.isRequestPinShortcutSupported) {
+                val intent = Intent(this@MainActivity, EmulationActivity::class.java).apply {
+                    data = item.uri
+                    action = Intent.ACTION_VIEW
+                }
+                val info = ShortcutInfo.Builder(this@MainActivity, item.title)
+                    .setShortLabel(item.title)
+                    .setActivity(ComponentName(this@MainActivity, EmulationActivity::class.java))
+                    .setIcon(Icon.createWithAdaptiveBitmap(item.bitmapIcon))
+                    .setIntent(intent)
+                    .build()
+                shortcutManager.requestPinShortcut(info, null)
+            } else {
+                Toast.makeText(this@MainActivity, "Atalhos não suportados neste launcher", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -216,20 +370,38 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
     }
 
+    private fun resolveThemeOnBackground() : Int {
+        val tv = TypedValue()
+        return if (theme.resolveAttribute(com.google.android.material.R.attr.colorOnBackground, tv, true)) tv.data else android.graphics.Color.WHITE
+    }
+
     private fun refreshProfileUi() {
         binding.consoleProfileName.text = ProfileManager.getUserName(this)
         ProfileManager.applyAvatar(this, binding.consoleProfileAvatar, binding.consoleProfileCard)
+        val dp = resources.displayMetrics.density
+        binding.consoleProfileOuterRing.cardElevation = if (ProfileManager.isIconShadowEnabled(this)) 6f * dp else 0f
+        val fg = resolveThemeOnBackground()
+        binding.consoleBatteryPill.strokeColor = fg
+        binding.consoleWifiIcon.setColorFilter(fg)
     }
 
     private fun setupConsoleDock() {
         val actions = listOf<() -> Unit>(
-            { ConsoleMenuOverlay.showControllersScreen(this) },
+            { ConsoleMenuOverlay.showControllersScreen(this) { updateControllerIndicator() } },
             { ConsoleMenuOverlay.showDisplayGraphicsScreen(this) { applyOrientationPreference() } },
             { ConsoleMenuOverlay.showDriversScreen(this) },
             { ConsoleMenuOverlay.showModsCheatsScreen(this, selectedGame) },
             { documentPicker.launch(null) },
             { loadRoms(false) },
-            { settingsCallback.launch(Intent(this, SettingsActivity::class.java)) }
+            {
+                ConsoleMenuOverlay.showSettingsHubScreen(
+                    context = this,
+                    onThemeChanged = { recreate() },
+                    onOrientationChanged = { applyOrientationPreference() },
+                    onPickRomFolder = { documentPicker.launch(null) },
+                    onOpenAdvanced = { settingsCallback.launch(Intent(this, SettingsActivity::class.java)) }
+                )
+            }
         )
 
         val buttons = listOf(
@@ -257,13 +429,36 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             )
         }
 
-        binding.hintOptions.setOnClickListener {
+        binding.consoleControllerStatus.setOnClickListener {
+            ConsoleSoundManager.playSelect()
+            val next = (ProfileManager.getControllerModeIndex(this) + 1) % 3
+            ProfileManager.setControllerModeIndex(this, next)
+            updateControllerIndicator()
+            binding.consoleControllerIcon.animate().scaleX(1.22f).scaleY(1.22f).setDuration(110).withEndAction {
+                binding.consoleControllerIcon.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+        }
+        binding.consoleControllerStatus.setOnLongClickListener {
+            ConsoleSoundManager.playSelect()
+            ConsoleMenuOverlay.showControllersScreen(this) { updateControllerIndicator() }
+            true
+        }
+
+        binding.consoleHintOptions.setOnClickListener {
             selectedGame?.let {
                 ConsoleSoundManager.playSelect()
                 selectShowGameDialog(it)
             }
         }
-        binding.hintStart.setOnClickListener {
+        binding.consoleHintClose.setOnClickListener {
+            selectedGame?.let {
+                if (SuspendedGameStore.isPlaying(it)) {
+                    ConsoleSoundManager.playSelect()
+                    promptCloseSuspendedSoftware(it)
+                }
+            }
+        }
+        binding.consoleHintLaunch.setOnClickListener {
             selectedGame?.let {
                 ConsoleSoundManager.playLaunch()
                 selectStartGame(it)
@@ -275,26 +470,91 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun updateDockHighlight(index : Int, animate : Boolean) {
         focusedDockIndex = index.coerceIn(0, dockSlots.lastIndex)
-        binding.consoleDockLabel.text = if (focusZone == FocusZone.DOCK) dockLabels[focusedDockIndex] else ""
+        val newLabel = if (focusZone == FocusZone.DOCK) dockLabels[focusedDockIndex] else ""
+        if (binding.consoleDockLabel.text != newLabel) {
+            binding.consoleDockLabel.text = newLabel
+            if (animate && newLabel.isNotEmpty()) {
+                binding.consoleDockLabel.alpha = 0f
+                binding.consoleDockLabel.translationY = 6f
+                binding.consoleDockLabel.animate().alpha(1f).translationY(0f).setDuration(160).start()
+            }
+        }
+
+        val dockButtons = listOf(
+            binding.dockBtnControllers, binding.dockBtnDisplay, binding.dockBtnDrivers,
+            binding.dockBtnMods, binding.dockBtnFolder, binding.dockBtnRefresh, binding.dockBtnSettings
+        )
+        val dp = resources.displayMetrics.density
 
         dockSlots.forEachIndexed { i, slot ->
             val active = (focusZone == FocusZone.DOCK && i == focusedDockIndex)
-            dockRings[i].isVisible = active
-            val targetScale = if (active) 1.18f else 1.0f
+            val ring = dockRings[i]
+            ring.isVisible = active
+            if (active) {
+                Switch2SelectionDrawable.attachTo(ring, cornerRadiusDp = 24f, strokeWidthDp = 3f, isCircle = true)
+            } else {
+                Switch2SelectionDrawable.clearFrom(ring, null)
+            }
+
+            val targetScale = if (active) 1.22f else 1.0f
+            val targetY = if (active) -4f * dp else 0f
             slot.animate().cancel()
             if (animate) {
-                slot.animate().scaleX(targetScale).scaleY(targetScale).setDuration(150).setInterpolator(OvershootInterpolator(1.6f)).start()
+                slot.animate()
+                    .scaleX(targetScale)
+                    .scaleY(targetScale)
+                    .translationY(targetY)
+                    .setDuration(180)
+                    .setInterpolator(OvershootInterpolator(2.0f))
+                    .start()
+
+                val btn = dockButtons.getOrNull(i)
+                if (active && btn != null) {
+                    btn.animate().cancel()
+                    when (i) {
+                        5 -> btn.animate().rotationBy(360f).setDuration(420).start()
+                        6 -> btn.animate().rotation(45f).setDuration(220).setInterpolator(OvershootInterpolator(1.8f)).start()
+                        else -> {
+                            btn.rotation = -10f
+                            btn.animate().rotation(0f).setDuration(240).setInterpolator(OvershootInterpolator(2.2f)).start()
+                        }
+                    }
+                } else if (btn != null) {
+                    btn.animate().rotation(0f).setDuration(140).start()
+                }
             } else {
                 slot.scaleX = targetScale
                 slot.scaleY = targetScale
+                slot.translationY = targetY
             }
         }
+    }
+
+    private fun refreshActiveSoftwareHints(appItem : AppItem? = selectedGame) {
+        val playing = SuspendedGameStore.isPlaying(appItem)
+        binding.consoleHintClose.isVisible = playing
+        binding.consoleHintLaunch.text = if (playing) "A Continuar" else "A Iniciar"
+    }
+
+    private fun promptCloseSuspendedSoftware(item : AppItem) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Fechar o software em uso?")
+            .setMessage("Deseja encerrar "${item.title}"? Progresso não salvo será perdido.")
+            .setPositiveButton("Fechar") { _, _ ->
+                ConsoleSoundManager.playBack()
+                SuspendedGameStore.requestCloseActive()
+                adapter.notifyDataSetChanged()
+                refreshActiveSoftwareHints()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun selectConsoleItem(appItem : AppItem) {
         val oldKey = selectedGame?.key()
         selectedGame = appItem
         binding.consoleSelectedTitle.text = appItem.title
+        refreshActiveSoftwareHints(appItem)
 
         val items = adapter.currentItems
         for (i in items.indices) {
@@ -311,10 +571,14 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
 
     private fun refreshFocusVisuals() {
-        val strokePx = (2.5f * resources.displayMetrics.density).toInt()
         val isProfile = focusZone == FocusZone.PROFILE
-        binding.consoleProfileCard.strokeWidth = if (isProfile) strokePx else 0
-        binding.consoleProfileCard.animate().scaleX(if (isProfile) 1.12f else 1.0f).scaleY(if (isProfile) 1.12f else 1.0f).setDuration(130).start()
+        if (isProfile) {
+            Switch2SelectionDrawable.attachTo(binding.profileButton, cornerRadiusDp = 24f, strokeWidthDp = 2.8f, isCircle = false)
+        } else {
+            Switch2SelectionDrawable.clearFrom(binding.profileButton, null)
+        }
+        binding.consoleProfileCard.strokeWidth = 0
+        binding.consoleProfileCard.animate().scaleX(if (isProfile) 1.12f else 1.0f).scaleY(if (isProfile) 1.12f else 1.0f).setDuration(150).setInterpolator(OvershootInterpolator(1.8f)).start()
         updateDockHighlight(focusedDockIndex, animate = true)
         if (selectedGameIndex in adapter.currentItems.indices) {
             adapter.notifyItemChanged(selectedGameIndex)
@@ -471,7 +735,18 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     return true
                 }
             }
-            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_START -> {
+            KeyEvent.KEYCODE_BUTTON_X -> {
+                selectedGame?.let {
+                    ConsoleSoundManager.playSelect()
+                    if (SuspendedGameStore.isPlaying(it)) {
+                        promptCloseSuspendedSoftware(it)
+                    } else {
+                        selectShowGameDialog(it)
+                    }
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_BUTTON_START -> {
                 selectedGame?.let {
                     ConsoleSoundManager.playSelect()
                     selectShowGameDialog(it)
@@ -489,8 +764,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun adaptToOrientation(orientation : Int) {
         val isPortrait = orientation == Configuration.ORIENTATION_PORTRAIT
-        binding.consoleControllerLabel.isVisible = !isPortrait
-        binding.hintOptions.isVisible = !isPortrait
+        binding.consoleHintOptions.isVisible = !isPortrait
         val padH = ((if (isPortrait) 16 else 36) * resources.displayMetrics.density).toInt()
         binding.consoleAppList.setPadding(padH, binding.consoleAppList.paddingTop, padH, binding.consoleAppList.paddingBottom)
     }
@@ -502,40 +776,23 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun updateControllerIndicator() {
-        val ids = InputDevice.getDeviceIds()
-        var label = "Portátil"
-        var iconRes = R.drawable.ic_controller_handheld
-
-        for (id in ids) {
-            val dev = InputDevice.getDevice(id) ?: continue
-            val isGamepad = (dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-            if (!isGamepad) continue
-
-            val name = dev.name.lowercase()
-            when {
-                name.contains("joy-con (l)") || name.contains("left joy-con") -> {
-                    label = "Joy-Con (E)"
-                    iconRes = R.drawable.ic_controller_joycon_l
-                    break
+        val mode = ProfileManager.getControllerModeIndex(this)
+        val iconRes = when (mode) {
+            1 -> R.drawable.ic_controller_joycon_l
+            2 -> R.drawable.ic_controller_joycon_r
+            else -> {
+                var hasGamepad = false
+                for (id in InputDevice.getDeviceIds()) {
+                    val dev = InputDevice.getDevice(id) ?: continue
+                    if ((dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                        (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+                        hasGamepad = true
+                        break
+                    }
                 }
-                name.contains("joy-con (r)") || name.contains("right joy-con") -> {
-                    label = "Joy-Con (D)"
-                    iconRes = R.drawable.ic_controller_joycon_r
-                    break
-                }
-                name.contains("pro controller") || name.contains("xbox") || name.contains("dualsense") || name.contains("gamepad") -> {
-                    label = "Pro Controle"
-                    iconRes = R.drawable.ic_controller_pro
-                    break
-                }
-                else -> {
-                    label = dev.name.take(14)
-                    iconRes = R.drawable.ic_controller_pro
-                }
+                if (hasGamepad) R.drawable.ic_controller_pro else R.drawable.ic_controller_handheld
             }
         }
-        binding.consoleControllerLabel.text = label
         binding.consoleControllerIcon.setImageResource(iconRes)
     }
 
@@ -578,17 +835,20 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun selectStartGame(appItem : AppItem) {
         if (appSettings.selectAction) {
-            AppDialog.newInstance(appItem).show(supportFragmentManager, "game")
+            ConsoleMenuOverlay.showGameOptionsScreen(this, appItem, gameOptionsCallbacks)
         } else if (appItem.loaderResult == LoaderResult.Success) {
             startActivity(Intent(this, EmulationActivity::class.java).apply {
                 putExtra(AppItemTag, appItem)
                 putExtra(EmulationActivity.ReturnToMainTag, true)
+                if (SuspendedGameStore.isPlaying(appItem)) {
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
             })
         }
     }
 
     private fun selectShowGameDialog(appItem : AppItem) {
-        AppDialog.newInstance(appItem).show(supportFragmentManager, "game")
+        ConsoleMenuOverlay.showGameOptionsScreen(this, appItem, gameOptionsCallbacks)
     }
 
     private fun loadRoms(loadFromFile : Boolean) {
@@ -633,6 +893,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         applySystemFullscreen()
         applyOrientationPreference()
         refreshProfileUi()
+        adapter.notifyDataSetChanged()
+        refreshActiveSoftwareHints()
 
         if (appliedThemeIndex != appSettings.appTheme) {
             recreate()

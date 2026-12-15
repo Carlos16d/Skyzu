@@ -1,6 +1,39 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="28dp" android:height="20dp" android:viewportWidth="28" android:viewportHeight="20">
-    <path android:fillColor="#00A8E8" android:pathData="M5,2C2.8,2 1,3.8 1,6v8c0,2.2 1.8,4 4,4h2V2H5z" />
-    <path android:fillColor="#FF4B5C" android:pathData="M23,2h-2v16h2c2.2,0 4,-1.8 4,-4V6C27,3.8 25.2,2 23,2z" />
-    <path android:fillColor="?attr/colorOnBackground" android:pathData="M8,2h12v16H8V2zM10,4v12h8V4H10z" />
+    android:width="140dp"
+    android:height="60dp"
+    android:viewportWidth="180"
+    android:viewportHeight="76">
+    <!-- Left Joy-Con 2 (Charcoal + Cyan) -->
+    <path
+        android:fillColor="#23252B"
+        android:pathData="M18,8 H34 V68 H18 A10,10 0 0 1 8,58 V18 A10,10 0 0 1 18,8 Z"
+        android:strokeColor="#4B505C"
+        android:strokeWidth="1.5" />
+    <path android:fillColor="#00C8FF" android:pathData="M31,13 h3 v50 h-3 z" />
+    <path
+        android:fillColor="#141519"
+        android:pathData="M21,19 a5,5 0 1 1 0,10 a5,5 0 1 1 0,-10 Z"
+        android:strokeColor="#00C8FF"
+        android:strokeWidth="1.5" />
+    <path android:fillColor="#9CA3AF" android:pathData="M21,38 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M16,42 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M26,42 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M21,46 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z" />
+    <!-- Switch 2 Wide Display -->
+    <path
+        android:fillColor="#181A20"
+        android:pathData="M40,7 H140 A4,4 0 0 1 144,11 V65 A4,4 0 0 1 140,69 H40 A4,4 0 0 1 36,65 V11 A4,4 0 0 1 40,7 Z"
+        android:strokeColor="#6B7280"
+        android:strokeWidth="2" />
+    <path android:fillColor="#262932" android:pathData="M42,12 h96 v52 h-96 z" />
+    <!-- Right Joy-Con 2 (Charcoal + Coral) -->
+    <path
+        android:fillColor="#23252B"
+        android:pathData="M146,8 H162 A10,10 0 0 1 172,18 V58 A10,10 0 0 1 162,68 H146 Z"
+        android:strokeColor="#4B505C"
+        android:strokeWidth="1.5" />
+    <path android:fillColor="#FF5A5F" android:pathData="M146,13 h3 v50 h-3 z" />
+    <path
+        android:fillColor="#141519"
+        android:pathData="M159,37 a5,5 0 1 1 0,10 a5,5 0 1 1 0,-10 Z"
+        android:strokeColor="#FF5A5F"
+        android:strokeWidth="1.5" />
+    <path android:fillColor="#9CA3AF" android:pathData="M159,19 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M154,23 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M164,23 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z M159,27 a2,2 0 1 1 0,4 a2,2 0 1 1 0,-4 Z" />
 </vector>

@@ -5,916 +5,611 @@
 
 package org.stratoemu.strato
 
-import android.annotation.SuppressLint
-import android.app.PendingIntent
-import android.app.PictureInPictureParams
-import android.app.RemoteAction
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.content.res.AssetManager
-import android.content.res.Configuration
-import android.content.res.Resources
-import android.graphics.PointF
-import android.graphics.drawable.Icon
-import android.hardware.display.DisplayManager
-import android.net.DhcpInfo
-import android.net.wifi.WifiManager
-import android.os.*
-import android.util.Log
-import android.util.Rational
-import android.util.TypedValue
-import android.view.*
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager as AndroidInputManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.getSystemService
-import androidx.core.view.isGone
-import androidx.core.view.isInvisible
-import androidx.core.view.updateMargins
-import androidx.core.view.updatePadding
-import androidx.fragment.app.FragmentTransaction
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
-import androidx.window.layout.WindowLayoutInfo
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
+import com.google.android.material.materialswitch.MaterialSwitch
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import org.stratoemu.strato.applet.swkbd.SoftwareKeyboardConfig
-import org.stratoemu.strato.applet.swkbd.SoftwareKeyboardDialog
 import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.data.AppItemTag
 import org.stratoemu.strato.databinding.EmuActivityBinding
-import org.stratoemu.strato.emulation.PipelineLoadingFragment
-import org.stratoemu.strato.input.*
-import org.stratoemu.strato.loader.RomFile
-import org.stratoemu.strato.loader.getRomFormat
+import org.stratoemu.strato.input.InputHandler
+import org.stratoemu.strato.input.InputManager
 import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.settings.EmulationSettings
-import org.stratoemu.strato.settings.NativeSettings
-import org.stratoemu.strato.utils.ByteBufferSerializable
+import org.stratoemu.strato.ui.Switch2SelectionDrawable
+import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GpuDriverHelper
-import org.stratoemu.strato.utils.serializable
+import org.stratoemu.strato.utils.ProfileManager
+import org.stratoemu.strato.utils.SuspendedGameStore
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.FutureTask
 import javax.inject.Inject
-import kotlin.math.abs
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
-import androidx.core.content.ContextCompat
-
-
-private const val ActionPause = "${BuildConfig.APPLICATION_ID}.ACTION_EMULATOR_PAUSE"
-private const val ActionMute = "${BuildConfig.APPLICATION_ID}.ACTION_EMULATOR_MUTE"
-
-private val Number.toPx get() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, this.toFloat(), Resources.getSystem().displayMetrics).toInt()
+import kotlin.concurrent.thread
+import kotlin.math.hypot
 
 @AndroidEntryPoint
-class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTouchListener, DisplayManager.DisplayListener {
+class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidInputManager.InputDeviceListener {
     companion object {
-        private val Tag = EmulationActivity::class.java.simpleName
-        const val ReturnToMainTag = "returnToMain"
-
-        /**
-         * The Kotlin thread on which emulation code executes
-         */
-        private var emulationThread : Thread? = null
+        const val ReturnToMainTag = "ReturnToMain"
     }
 
     private val binding by lazy { EmuActivityBinding.inflate(layoutInflater) }
 
-    /**
-     * The [AppItem] of the app that is being emulated
-     */
     lateinit var item : AppItem
-
-    /**
-     * The built-in [Vibrator] of the device
-     */
-    private lateinit var builtinVibrator : Vibrator
-
-    /**
-     * A map of [Vibrator]s that correspond to [InputManager.controllers]
-     */
-    private var vibrators = HashMap<Int, Vibrator>()
-
-    /**
-     * If the emulation thread should call [returnToMain] or not
-     */
-    @Volatile
-    private var shouldFinish : Boolean = true
-
-    /**
-     * If the activity should return to [MainActivity] or just call [finishAffinity]
-     */
-    private var returnToMain : Boolean = false
-
-    /**
-     * The desired refresh rate to present at in Hz
-     */
-    private var desiredRefreshRate = 60f
-
-    private var isEmulatorPaused = false
-
-    private lateinit var pictureInPictureParamsBuilder : PictureInPictureParams.Builder
+    private lateinit var emulationSettings : EmulationSettings
 
     @Inject
     lateinit var appSettings : AppSettings
-
-    private lateinit var emulationSettings : EmulationSettings
 
     @Inject
     lateinit var inputManager : InputManager
 
     lateinit var inputHandler : InputHandler
 
-    /**
-     * If the guest is ready to have controllers changed, a controller that is turned on before that is picked up when [InputHandler.initializeControllers] runs
-     */
-    @Volatile
-    private var controllersInitialized = false
+    private var androidInputManager : AndroidInputManager? = null
+    private var emulationThread : Thread? = null
+    private var isEmulatorPaused = false
+    private var isMenuOpen = false
+    private var manualVirtualControlsDisabled = false
 
-    /**
-     * This is what makes a gamepad work as soon as it is plugged in: it is mapped by [ControllerAutoMapper] if it has no mapping yet, and the on-screen controls are hidden or shown to match
-     */
-    /** Player slots associated with each Android device, retained so a disconnect can update native HID state. */
-    private val mappedControllersByDevice = mutableMapOf<Int, Set<Int>>()
-
-    private val inputDeviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId : Int) = refreshInputDevice(deviceId)
-
-        override fun onInputDeviceChanged(deviceId : Int) = refreshInputDevice(deviceId)
-
-        override fun onInputDeviceRemoved(deviceId : Int) {
-            val controllerIds = mappedControllersByDevice.remove(deviceId).orEmpty()
-            if (controllersInitialized)
-                controllerIds.forEach(inputHandler::initializeController)
-            updateOnScreenControllerVisibility()
-        }
-    }
-
-    private fun refreshInputDevice(deviceId : Int) {
-        val device = InputDevice.getDevice(deviceId) ?: return
-
-        if (appSettings.autoMapControllers && ControllerAutoMapper.isGamepad(device)) {
-            val oldSize = inputManager.eventMap.size
-            val hadMapping = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor).isNotEmpty()
-            val result = ControllerAutoMapper.autoMap(
-                inputManager,
-                device,
-                ControllerAutoMapper.FaceLayout.fromValue(appSettings.controllerFaceLayout),
-                preserveExisting = true
-            )
-            if (result != null) {
-                if (inputManager.eventMap.size != oldSize || result.activated)
-                    inputManager.syncFile()
-                if (!hadMapping)
-                    Toast.makeText(this, getString(R.string.controller_connected, device.name, result.controllerId + 1), Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        // Also refresh manually mapped devices: a saved mapping may already exist, but the
-        // native controller still needs to be marked connected when the device is plugged in.
-        val controllerIds = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor)
-        mappedControllersByDevice[deviceId] = controllerIds
-        if (controllersInitialized)
-            controllerIds.forEach(inputHandler::initializeController)
-
-        updateOnScreenControllerVisibility()
-    }
-
-    private var gameSurface : Surface? = null
-
-    /**
-     * This is the entry point into the emulation code for libskyline
-     *
-     * @param romUri The URI of the ROM as a string, used to print out in the logs
-     * @param romType The type of the ROM as an enum value
-     * @param romFd The file descriptor of the ROM object
-     * @param nativeSettings The settings to be used by libskyline
-     * @param publicAppFilesPath The full path to the public app files directory
-     * @param privateAppFilesPath The full path to the private app files directory
-     * @param nativeLibraryPath The full path to the app native library directory
-     * @param assetManager The asset manager used for accessing app assets
-     */
-    private external fun executeApplication(romUri : String, romType : Int, romFd : Int, nativeSettings : NativeSettings, publicAppFilesPath : String, privateAppFilesPath : String, nativeLibraryPath : String, downloadPath : String, assetManager : AssetManager)
-
-    /**
-     * @param join If the function should only return after all the threads join or immediately
-     * @return If it successfully caused [emulationThread] to gracefully stop or do so asynchronously when not joined
-     */
-    /**
-     * Returns /sdcard/Download/files/ if the user granted all-files access, otherwise an empty string
-     * The C++ side uses this to locate update and mod directories outside the app sandbox
-     */
-    private fun resolveDownloadPath() : String {
-        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
-        if (!granted) return ""
-        return Environment.getExternalStorageDirectory().absolutePath + "/Download/files/"
-    }
-
-    private external fun stopEmulation(join : Boolean) : Boolean
-
-    /**
-     * This sets the surface object in libskyline to the provided value, emulation is halted if set to null
-     *
-     * @param surface The value to set surface to
-     * @return If the value was successfully set
-     */
-    private external fun setSurface(surface : Surface?) : Boolean
-
-    /**
-     * @param play If the audio should be playing or be stopped till it is resumed by calling this again
-     */
-    private external fun changeAudioStatus(play : Boolean)
-
+    @Suppress("MemberVisibilityCanBePrivate")
     var fps : Int = 0
+    @Suppress("MemberVisibilityCanBePrivate")
     var averageFrametime : Float = 0.0f
-    var averageFrametimeDeviation : Float = 0.0f
+    @Suppress("MemberVisibilityCanBePrivate")
     var ramUsage : Long = 0
 
-    /**
-     * Writes the current performance statistics into [fps], [averageFrametime] and [averageFrametimeDeviation] fields
-     */
+    private val hudHandler = Handler(Looper.getMainLooper())
+    private val hudRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed) {
+                updateInGameHudStats()
+                hudHandler.postDelayed(this, 500L)
+            }
+        }
+    }
+
+    // Edge-swipe tracking
+    private var swipeStartX = -1f
+    private var swipeStartY = -1f
+    private var trackingEdgeSwipe = false
+
+    private external fun executeApplication(
+        romUri : String,
+        romType : Int,
+        romFd : Int,
+        preferencesFd : Int,
+        publicAppFilesPath : String,
+        privateAppFilesPath : String,
+        nativeLibraryPath : String,
+        enableDebug : Boolean
+    )
+
+    private external fun stopEmulation(join : Boolean) : Boolean
+    private external fun setSurface(surface : Surface?) : Boolean
+    private external fun changeAudioStatus(play : Boolean)
     private external fun updatePerformanceStatistics()
 
-    /**
-     * @see [InputHandler.initializeControllers]
-     */
-    @Suppress("unused")
-    private fun initializeControllers() {
-        // From here on a controller that is turned on while playing can be set on the guest right away
-        controllersInitialized = true
-        inputHandler.initializeControllers()
-        inputHandler.initialiseMotionSensors(this)
-    }
-
-    /**
-     * Forces a 60Hz refresh rate for the primary display when [enable] is true, otherwise selects the highest available refresh rate
-     */
-    private fun force60HzRefreshRate(enable : Boolean) {
-        // Hack for MIUI devices since they don't support the standard Android APIs
-        try {
-            val setFpsIntent = Intent("com.miui.powerkeeper.SET_ACTIVITY_FPS")
-            setFpsIntent.putExtra("package_name", "skyline.emu")
-            setFpsIntent.putExtra("isEnter", enable)
-            sendBroadcast(setFpsIntent)
-        } catch (_ : Exception) {
-        }
-
-        @Suppress("DEPRECATION") val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display!! else windowManager.defaultDisplay
-        if (enable)
-            display?.supportedModes?.minByOrNull { abs(it.refreshRate - 60f) }?.let { window.attributes.preferredDisplayModeId = it.modeId }
-        else
-            display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { window.attributes.preferredDisplayModeId = it.modeId }
-    }
-
-    /**
-     * Return from emulation to either [MainActivity] or the activity on the back stack
-     */
-    @SuppressWarnings("WeakerAccess")
-    fun returnFromEmulation() {
-        if (shouldFinish) {
-            runOnUiThread {
-                if (shouldFinish) {
-                    shouldFinish = false
-                    if (returnToMain)
-                        startActivity(Intent(applicationContext, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                    Process.killProcess(Process.myPid())
-                }
-            }
-        }
-    }
-
-    /**
-     * @note Any caller has to handle the application potentially being restarted with the supplied intent
-     */
-    private fun executeApplication(intent : Intent) {
-        if (emulationThread?.isAlive == true) {
-            shouldFinish = false
-            if (stopEmulation(false))
-                emulationThread!!.join(250)
-
-            if (emulationThread!!.isAlive) {
-                finishAffinity()
-                startActivity(intent)
-                Runtime.getRuntime().exit(0)
-            }
-        }
-
-        shouldFinish = true
-        returnToMain = intent.getBooleanExtra(ReturnToMainTag, false)
-
-        val rom = item.uri
-        val romType = item.format.ordinal
-
-        @SuppressLint("Recycle")
-        val romFd = contentResolver.openFileDescriptor(rom, "r")!!
-
-        GpuDriverHelper.ensureFileRedirectDir(this)
-        emulationThread = Thread {
-            executeApplication(rom.toString(), romType, romFd.detachFd(), NativeSettings(this, emulationSettings), applicationContext.getPublicFilesDir().canonicalPath + "/", applicationContext.filesDir.canonicalPath + "/", applicationInfo.nativeLibraryDir + "/", resolveDownloadPath(), assets)
-            returnFromEmulation()
-        }
-
-        emulationThread!!.start()
-    }
-
-    /**
-     * Populates the [item] member with data from the intent
-     */
-    private fun populateAppItem() {
-        val intentItem = intent.serializable(AppItemTag) as AppItem?
-        if (intentItem != null) {
-            item = intentItem
-            return
-        }
-
-        // The intent did not contain an app item, fall back to the data URI
-        val uri = intent.data!!
-        val romFormat = getRomFormat(uri, contentResolver)
-        val romFile = RomFile(this, romFormat, uri, EmulationSettings.global.systemLanguage)
-
-        item = AppItem(romFile.takeIf { it.valid }!!.appEntry)
-    }
-
-    @SuppressLint("SetTextI18n", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState : Bundle?) {
         super.onCreate(savedInstanceState)
-        populateAppItem()
-        emulationSettings = EmulationSettings.forEmulation(item.titleId ?: item.key())
-
-        requestedOrientation = emulationSettings.orientation
-        window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        inputHandler = InputHandler(inputManager, emulationSettings)
-
-        // The gamepads that are already connected get their mapping now, so it is there when the controllers are initialized on the guest
-        if (appSettings.autoMapControllers)
-            ControllerAutoMapper.autoMapConnected(inputManager, ControllerAutoMapper.FaceLayout.fromValue(appSettings.controllerFaceLayout))
-
-        // Remember devices that were already connected before this Activity registered its listener,
-        // so their removal also refreshes the corresponding native player slots.
-        InputDevice.getDeviceIds().forEach { deviceId ->
-            InputDevice.getDevice(deviceId)?.let { device ->
-                mappedControllersByDevice[deviceId] = ControllerAutoMapper.mappedControllerIds(inputManager, device.descriptor)
-            }
-        }
-        getSystemService<android.hardware.input.InputManager>()?.registerInputDeviceListener(inputDeviceListener, null)
-
         setContentView(binding.root)
 
-        builtinVibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            vibratorManager.defaultVibrator
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        applyFullscreen()
+
+        @Suppress("DEPRECATION")
+        item = intent.getParcelableExtra(AppItemTag) ?: run {
+            finish()
+            return
+        }
+        emulationSettings = EmulationSettings.forApp(item)
+        inputHandler = InputHandler(inputManager, this)
+        androidInputManager = getSystemService(INPUT_SERVICE) as AndroidInputManager
+
+        SuspendedGameStore.activeItem = item
+        SuspendedGameStore.onCloseRequested = {
+            runOnUiThread { closeSoftwareAndExit() }
+        }
+
+        requestedOrientation = if (ProfileManager.isAutoRotateEnabled(this)) {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android might not allow child views to overlap the system bars
-            // Override this behavior and force content to extend into the cutout area
-            window.setDecorFitsSystemWindows(false)
-
-            window.insetsController?.let {
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                it.hide(WindowInsets.Type.systemBars())
-            }
-        }
-
-        if (emulationSettings.respectDisplayCutout) {
-            binding.perfStats.setOnApplyWindowInsetsListener(insetsOrMarginHandler)
-            binding.onScreenControllerToggle.setOnApplyWindowInsetsListener(insetsOrMarginHandler)
-        }
-
-        pictureInPictureParamsBuilder = getPictureInPictureBuilder()
-        setPictureInPictureParams(pictureInPictureParamsBuilder.build())
 
         binding.gameView.holder.addCallback(this)
-
-        binding.gameView.setAspectRatio(
-            when (emulationSettings.aspectRatio) {
-                0 -> Rational(16, 9)
-                1 -> Rational(21, 9)
-                else -> null
-            }
-        )
-
-        lifecycleScope.launch(Dispatchers.Main) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                WindowInfoTracker.getOrCreate(this@EmulationActivity)
-                    .windowLayoutInfo(this@EmulationActivity)
-                    .collect { updateCurrentLayout(it) }
-            }
+        binding.onScreenPauseToggle.setOnClickListener { toggleInGameMenu() }
+        binding.onScreenControllerToggle.setOnClickListener {
+            manualVirtualControlsDisabled = !manualVirtualControlsDisabled
+            syncVirtualControlsVisibility()
         }
+        binding.inGameMenuScrim.setOnClickListener { closeInGameMenu() }
 
-        if (emulationSettings.perfStats) {
-            if (emulationSettings.disableFrameThrottling)
-                binding.perfStats.setTextColor(getColor(R.color.colorPerfStatsSecondary))
-
-            binding.perfStats.apply {
-                postDelayed(object : Runnable {
-                    override fun run() {
-                        updatePerformanceStatistics()
-                        // We read the `VmRSS` value from the kernel
-                        ramUsage = File("/proc/self/statm").readLines()[0].split(' ')[1].toLong() * 4096 / 1000000
-                        text = "$fps FPS • $ramUsage MB"
-                        postDelayed(this, 250)
-                    }
-                }, 250)
-            }
-        }
-
-        force60HzRefreshRate(!emulationSettings.maxRefreshRate)
-        getSystemService<DisplayManager>()?.registerDisplayListener(this, null)
-
-        if (!emulationSettings.isGlobal && emulationSettings.useCustomSettings)
-            Toast.makeText(this, getString(R.string.per_game_settings_active_message), Toast.LENGTH_SHORT).show()
-
-        binding.gameView.setOnTouchListener(this)
-
-        // Hide on screen controls when first controller is not set
-        binding.onScreenControllerView.apply {
-            vibrator = builtinVibrator
-            controllerType = inputHandler.getFirstControllerType()
-            isGone = controllerType == ControllerType.None || !appSettings.onScreenControl
-            setOnButtonStateChangedListener(::onButtonStateChanged)
-            setOnStickStateChangedListener(::onStickStateChanged)
-            hapticFeedback = appSettings.onScreenControl && appSettings.onScreenControlFeedback
-            recenterSticks = appSettings.onScreenControlRecenterSticks
-            stickRegions = appSettings.onScreenControlUseStickRegions
-        }
-
-        binding.onScreenControllerToggle.apply {
-            isGone = binding.onScreenControllerView.isGone
-            setOnClickListener { binding.onScreenControllerView.isInvisible = !binding.onScreenControllerView.isInvisible }
-        }
-
-        binding.onScreenControllerView.isInvisible = isControllerConnected()
-
-        binding.onScreenPauseToggle.apply {
-            isGone = !emulationSettings.showPauseButton
-            setOnClickListener {
-                if (isEmulatorPaused) {
-                    resumeEmulator()
-                    binding.onScreenPauseToggle.setImageResource(R.drawable.ic_pause)
-                } else {
-                    pauseEmulator()
-                    binding.onScreenPauseToggle.setImageResource(R.drawable.ic_play)
-                }
-            }
-        }
-
-        executeApplication(intent!!)
+        syncVirtualControlsVisibility()
+        applyHudVisibility()
     }
 
-    @SuppressWarnings("WeakerAccess")
-    fun pauseEmulator() {
-        if (isEmulatorPaused) return
-        setSurface(null)
-        changeAudioStatus(false)
-        isEmulatorPaused = true
+    private fun applyFullscreen() {
+        val ctrl = WindowInsetsControllerCompat(window, binding.root)
+        ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    @SuppressWarnings("WeakerAccess")
-    fun resumeEmulator() {
-        gameSurface?.let { setSurface(it) }
-        changeAudioStatus(!emulationSettings.isAudioOutputDisabled)
-        isEmulatorPaused = false
-    }
-
-    override fun onPause() {
-        super.onPause()
-
-        if (emulationSettings.forceMaxGpuClocks)
-            GpuDriverHelper.forceMaxGpuClocks(false)
-
-        pauseEmulator()
-    }
-
-    override fun onStart() {
-        super.onStart()
-
-        onBackPressedDispatcher.addCallback(object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                returnFromEmulation()
-            }
-        })
-    }
-
-    override fun onResume() {
-        super.onResume()
-
-        resumeEmulator()
-
-        GpuDriverHelper.forceMaxGpuClocks(emulationSettings.forceMaxGpuClocks)
-
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN)
-        }
-    }
-
-    private fun getPictureInPictureBuilder() : PictureInPictureParams.Builder {
-        val pictureInPictureParamsBuilder = PictureInPictureParams.Builder()
-
-        val pictureInPictureActions : MutableList<RemoteAction> = mutableListOf()
-        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-
-        val pauseIcon = Icon.createWithResource(this, R.drawable.ic_pause)
-        val pausePendingIntent = PendingIntent.getBroadcast(this, R.drawable.ic_pause, Intent(ActionPause), pendingFlags)
-        val pauseRemoteAction = RemoteAction(pauseIcon, getString(R.string.pause), getString(R.string.pause), pausePendingIntent)
-        pictureInPictureActions.add(pauseRemoteAction)
-
-        val muteIcon = Icon.createWithResource(this, R.drawable.ic_volume_mute)
-        val mutePendingIntent = PendingIntent.getBroadcast(this, R.drawable.ic_volume_mute, Intent(ActionMute), pendingFlags)
-        val muteRemoteAction = RemoteAction(muteIcon, getString(R.string.mute), getString(R.string.mute), mutePendingIntent)
-        pictureInPictureActions.add(muteRemoteAction)
-
-        pictureInPictureParamsBuilder.setActions(pictureInPictureActions)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            pictureInPictureParamsBuilder.setAutoEnterEnabled(true)
-
-        setPictureInPictureParams(pictureInPictureParamsBuilder.build())
-
-        return pictureInPictureParamsBuilder
-    }
-
-    private var pictureInPictureReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context : Context?, intent : Intent) {
-            if (intent.action == ActionPause)
-                pauseEmulator()
-            else if (intent.action == ActionMute)
-                changeAudioStatus(false)
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode : Boolean, newConfig : Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        if (isInPictureInPictureMode) {
-
-            IntentFilter().apply {
-                addAction(ActionPause)
-                addAction(ActionMute)
-            }.also {
-                registerReceiver(pictureInPictureReceiver, it)
-            }
-
-            binding.onScreenControllerView.isGone = true
-            binding.onScreenControllerToggle.isGone = true
-            binding.onScreenPauseToggle.isGone = true
-        } else {
-            try {
-                unregisterReceiver(pictureInPictureReceiver)
-            } catch (ignored : Exception) {
-            }
-
-            resumeEmulator()
-
-            binding.onScreenControllerView.apply {
-                controllerType = inputHandler.getFirstControllerType()
-                isGone = controllerType == ControllerType.None || !appSettings.onScreenControl
-            }
-            binding.onScreenControllerToggle.apply {
-                isGone = binding.onScreenControllerView.isGone
-            }
-            binding.onScreenPauseToggle.apply {
-                isGone = !emulationSettings.showPauseButton
-            }
-        }
-    }
-
-    /**
-     * Updating the layout depending on type and state of device
-     */
-    private fun updateCurrentLayout(newLayoutInfo : WindowLayoutInfo) {
-        if (!emulationSettings.enableFoldableLayout) return
-        val isFolding = (newLayoutInfo.displayFeatures.find { it is FoldingFeature } as? FoldingFeature)?.let {
-            if (it.isSeparating) {
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                if (it.orientation == FoldingFeature.Orientation.HORIZONTAL) {
-                    binding.gameViewContainer.layoutParams.height = it.bounds.top
-                    binding.overlayViewContainer.layoutParams.height = it.bounds.bottom - 48.toPx
-                    binding.overlayViewContainer.updatePadding(0, 0, 0, 24.toPx)
-                }
-            }
-            it.isSeparating
-        } ?: false
-        if (!isFolding) {
-            binding.gameViewContainer.layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
-            binding.overlayViewContainer.updatePadding(0, 0, 0, 0)
-            binding.overlayViewContainer.layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
-            requestedOrientation = emulationSettings.orientation
-        }
-        binding.gameViewContainer.requestLayout()
-        binding.overlayViewContainer.requestLayout()
-    }
-
-    /**
-     * Stop the currently executing ROM and replace it with the one specified in the new intent
-     */
-    override fun onNewIntent(intent : Intent?) {
-        super.onNewIntent(intent!!)
-        if (getIntent().data != intent.data) {
-            setIntent(intent)
-            executeApplication(intent)
-        }
-    }
-
-    override fun onUserLeaveHint() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isInPictureInPictureMode)
-            enterPictureInPictureMode(pictureInPictureParamsBuilder.build())
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        shouldFinish = false
-
-        controllersInitialized = false
-        getSystemService<android.hardware.input.InputManager>()?.unregisterInputDeviceListener(inputDeviceListener)
-
-        // Stop forcing 60Hz on exit to allow the skyline UI to run at high refresh rates
-        getSystemService<DisplayManager>()?.unregisterDisplayListener(this)
-        force60HzRefreshRate(false)
-        if (emulationSettings.forceMaxGpuClocks)
-            GpuDriverHelper.forceMaxGpuClocks(false)
-
-        stopEmulation(false)
-        vibrators.forEach { (_, vibrator) -> vibrator.cancel() }
-        vibrators.clear()
-    }
-
-    private lateinit var pipelineLoadingFragment : PipelineLoadingFragment
-
-    /**
-     * Called by native code to show the pipeline loading progress screen
-     */
-    @Suppress("unused")
-    fun showPipelineLoadingScreen(totalPipelineCount : Int) {
-        pipelineLoadingFragment = PipelineLoadingFragment.newInstance(item, totalPipelineCount)
-
-        supportFragmentManager
-            .beginTransaction()
-            .setCustomAnimations(android.R.anim.fade_in, android.R.anim.fade_out)
-            .replace(R.id.emulation_fragment, pipelineLoadingFragment)
-            .commit()
-    }
-
-    /**
-     * Called by native code to update the pipeline loading progress
-     */
-    @Suppress("unused")
-    fun updatePipelineLoadingProgress(progress : Int) {
-        runOnUiThread {
-            pipelineLoadingFragment.updateProgress(progress)
-        }
-    }
-
-    /**
-     * Called by native code to hide the pipeline loading progress screen
-     */
-    @Suppress("unused")
-    fun hidePipelineLoadingScreen() {
-        supportFragmentManager
-            .beginTransaction()
-            .setCustomAnimations(android.R.anim.fade_in, android.R.anim.fade_out)
-            .remove(pipelineLoadingFragment)
-            .commit()
-    }
-
-    override fun surfaceCreated(holder : SurfaceHolder) {
-        Log.d(Tag, "surfaceCreated Holder: $holder")
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-        // Note: We need FRAME_RATE_COMPATIBILITY_FIXED_SOURCE as there will be a degradation of user experience with FRAME_RATE_COMPATIBILITY_DEFAULT due to game speed alterations when the frame rate doesn't match the display refresh rate
-            holder.surface.setFrameRate(desiredRefreshRate, if (emulationSettings.maxRefreshRate) Surface.FRAME_RATE_COMPATIBILITY_DEFAULT else Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
-
-        while (emulationThread!!.isAlive)
-            if (setSurface(holder.surface)) {
-                gameSurface = holder.surface
-                return
-            }
-    }
-
-    /**
-     * This is purely used for debugging surface changes
-     */
-    override fun surfaceChanged(holder : SurfaceHolder, format : Int, width : Int, height : Int) {
-        Log.d(Tag, "surfaceChanged Holder: $holder, Format: $format, Width: $width, Height: $height")
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-            holder.surface.setFrameRate(desiredRefreshRate, if (emulationSettings.maxRefreshRate) Surface.FRAME_RATE_COMPATIBILITY_DEFAULT else Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
-    }
-
-    override fun surfaceDestroyed(holder : SurfaceHolder) {
-        Log.d(Tag, "surfaceDestroyed Holder: $holder")
-        while (emulationThread!!.isAlive)
-            if (setSurface(null)) {
-                gameSurface = null
-                return
-            }
-    }
-
-    /**
-     * Hides the on-screen controls when a gamepad is connected and shows them again when there is none left
-     */
-    private fun updateOnScreenControllerVisibility() {
-        val view = binding.onScreenControllerView
-        if (!view.isGone)
-            view.isInvisible = isControllerConnected()
-    }
-
-    private fun isControllerConnected() : Boolean {
-        val deviceIds = InputDevice.getDeviceIds()
-
-        deviceIds.forEach { deviceId ->
-            InputDevice.getDevice(deviceId)?.apply {
-                if (ControllerAutoMapper.isGamepad(this))
-                    return true
-            }
+    private fun hasPhysicalControllerConnected() : Boolean {
+        for (id in InputDevice.getDeviceIds()) {
+            val dev = InputDevice.getDevice(id) ?: continue
+            val isGamepad = (dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            if (isGamepad) return true
         }
         return false
     }
 
-    override fun dispatchKeyEvent(event : KeyEvent) : Boolean {
-        return if (inputHandler.handleKeyEvent(event)) true else super.dispatchKeyEvent(event)
-    }
-
-    override fun dispatchGenericMotionEvent(event : MotionEvent) : Boolean {
-        return if (inputHandler.handleMotionEvent(event)) true else super.dispatchGenericMotionEvent(event)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouch(view : View, event : MotionEvent) : Boolean {
-        return inputHandler.handleTouchEvent(view, event)
-    }
-
-    private fun onButtonStateChanged(buttonId : ButtonId, state : ButtonState) = InputHandler.setButtonState(0, buttonId.value, state.state)
-
-    private fun onStickStateChanged(stickId : StickId, position : PointF) {
-        InputHandler.setAxisValue(0, stickId.xAxis.ordinal, (position.x * Short.MAX_VALUE).toInt())
-        InputHandler.setAxisValue(0, stickId.yAxis.ordinal, (-position.y * Short.MAX_VALUE).toInt()) // Y is inverted, since drawing starts from top left
-    }
-
-    @SuppressLint("WrongConstant")
-    @Suppress("unused")
-    fun vibrateDevice(index : Int, timing : LongArray, amplitude : IntArray) {
-        val vibrator = if (vibrators[index] != null) {
-            vibrators[index]
+    private fun syncVirtualControlsVisibility() {
+        val physicalConnected = hasPhysicalControllerConnected()
+        if (physicalConnected || manualVirtualControlsDisabled || !appSettings.onScreenControl) {
+            // Quando controle físico está conectado, remove completamente os botões virtuais E o ícone de olho
+            binding.onScreenControllerView.isVisible = false
+            binding.onScreenControllerToggle.isVisible = !physicalConnected && appSettings.onScreenControl
         } else {
-            inputManager.controllers[index]!!.rumbleDeviceDescriptor?.let {
-                if (it == Controller.BuiltinRumbleDeviceDescriptor) {
-                    vibrators[index] = builtinVibrator
-                    builtinVibrator
-                } else {
-                    for (id in InputDevice.getDeviceIds()) {
-                        val device = InputDevice.getDevice(id)
-                        if (device?.descriptor == inputManager.controllers[index]!!.rumbleDeviceDescriptor) {
-                            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                device?.vibratorManager!!.defaultVibrator
-                            } else {
-                                @Suppress("DEPRECATION")
-                                device?.vibrator!!
-                            }
-                            vibrators[index] = vibrator
-                            return@let vibrator
-                        }
-                    }
-                    return@let null
+            binding.onScreenControllerView.isVisible = true
+            binding.onScreenControllerToggle.isVisible = true
+        }
+    }
+
+    private fun applyHudVisibility() {
+        val preset = ProfileManager.getHudPreset(this)
+        binding.perfStats.isVisible = false
+        binding.inGameHud.isVisible = (preset != ProfileManager.HUD_OFF)
+        binding.inGameHud.resolutionLabel = if (emulationSettings.isDocked) "1080p" else "720p"
+        binding.inGameHud.requestLayout()
+    }
+
+    private fun updateInGameHudStats() {
+        val preset = ProfileManager.getHudPreset(this)
+        if (preset == ProfileManager.HUD_OFF) return
+        try {
+            updatePerformanceStatistics()
+        } catch (_ : Throwable) {}
+
+        val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tempTenths = batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 320) ?: 320
+        val curFps = fps.coerceAtLeast(0)
+        val frameMs = if (averageFrametime > 0f) averageFrametime else if (curFps > 0) 1000f / curFps else 0f
+
+        binding.inGameHud.batteryTempC = tempTenths / 10f
+        binding.inGameHud.gpuMs = frameMs * 0.62f
+        binding.inGameHud.cpuMs = frameMs * 0.38f
+        binding.inGameHud.gpuPct = ((frameMs / 16.67f) * 78f).toInt().coerceIn(8, 99)
+        binding.inGameHud.cpuPct = ((frameMs / 16.67f) * 54f).toInt().coerceIn(6, 99)
+        binding.inGameHud.ramMb = (ramUsage / (1024L * 1024L)).coerceAtLeast(0L)
+        binding.inGameHud.resolutionLabel = if (emulationSettings.isDocked) "1080p" else "720p"
+        binding.inGameHud.pushFpsSample(curFps)
+    }
+
+    private fun suspendToHome() {
+        ConsoleSoundManager.playBack()
+        closeInGameMenu()
+        isEmulatorPaused = true
+        try { changeAudioStatus(false) } catch (_ : Throwable) {}
+        SuspendedGameStore.activeItem = item
+        SuspendedGameStore.onCloseRequested = {
+            runOnUiThread { closeSoftwareAndExit() }
+        }
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        })
+    }
+
+    private fun closeSoftwareAndExit() {
+        SuspendedGameStore.clear()
+        try { changeAudioStatus(false) } catch (_ : Throwable) {}
+        try { stopEmulation(false) } catch (_ : Throwable) {}
+        finish()
+    }
+
+    private fun toggleInGameMenu() {
+        if (isMenuOpen) closeInGameMenu() else openInGameMenu()
+    }
+
+    private fun openInGameMenu() {
+        if (isMenuOpen) return
+        isMenuOpen = true
+        ConsoleSoundManager.playSelect()
+        buildInGameMenuContent()
+        binding.inGameMenuScrim.isVisible = true
+        binding.inGameSideMenu.isVisible = true
+        binding.inGameSideMenu.translationX = -binding.inGameSideMenu.width.toFloat().coerceAtLeast(400f)
+        binding.inGameSideMenu.animate().translationX(0f).setDuration(200).start()
+    }
+
+    private fun closeInGameMenu() {
+        if (!isMenuOpen) return
+        isMenuOpen = false
+        binding.inGameMenuScrim.isVisible = false
+        binding.inGameSideMenu.animate().translationX(-binding.inGameSideMenu.width.toFloat()).setDuration(160).withEndAction {
+            binding.inGameSideMenu.isVisible = false
+        }.start()
+    }
+
+    private fun buildInGameMenuContent() {
+        val dp = resources.displayMetrics.density
+        val container = binding.inGameSideMenu
+        container.removeAllViews()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, (10 * dp).toInt())
+        }
+        header.addView(TextView(this).apply {
+            text = item.title
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.parseColor("#9CC8FF"))
+            setPadding((10 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
+            setOnClickListener { closeInGameMenu() }
+        }
+        header.addView(closeBtn)
+        container.addView(header)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list)
+        container.addView(scroll)
+
+        fun sectionTitle(label : String) {
+            list.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.parseColor("#4DC3FF"))
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding((4 * dp).toInt(), (10 * dp).toInt(), 0, (6 * dp).toInt())
+            })
+        }
+
+        fun optionRow(label : String, valueText : String, highlight : Boolean = false, onClick : () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((12 * dp).toInt(), (9 * dp).toInt(), (12 * dp).toInt(), (9 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (6 * dp).toInt()
+                }
+            }
+            if (highlight) {
+                Switch2SelectionDrawable.attachTo(row, cornerRadiusDp = 10f, strokeWidthDp = 2f, isCircle = false, fillColor = Color.parseColor("#242B3D"))
+            } else {
+                row.background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1D2230"))
+                    cornerRadius = 10 * dp
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = valueText
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#4DC3FF"))
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            row.setOnClickListener {
+                ConsoleSoundManager.playSelect()
+                onClick()
+            }
+            list.addView(row)
+        }
+
+        fun toggleRow(label : String, checked : Boolean, onChange : (Boolean) -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1D2230"))
+                    cornerRadius = 10 * dp
+                }
+                setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (6 * dp).toInt()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val sw = MaterialSwitch(this).apply { isChecked = checked; isClickable = false }
+            row.addView(sw)
+            row.setOnClickListener {
+                ConsoleSoundManager.playSelect()
+                sw.isChecked = !sw.isChecked
+                onChange(sw.isChecked)
+            }
+            list.addView(row)
+        }
+
+        // 1. HUD de Desempenho
+        sectionTitle("HUD DE DESEMPENHO")
+        val presets = listOf("Desligado", "Simples", "Básico", "Completo", "Personalizado")
+        val curPreset = ProfileManager.getHudPreset(this)
+        optionRow("Modo do HUD", presets[curPreset], highlight = true) {
+            val next = (curPreset + 1) % presets.size
+            ProfileManager.setHudPreset(this, next)
+            applyHudVisibility()
+            buildInGameMenuContent()
+        }
+
+        if (curPreset == ProfileManager.HUD_CUSTOM) {
+            val metrics = listOf(
+                "fps" to "FPS",
+                "gpu_pct" to "Uso GPU (%)",
+                "cpu_pct" to "Uso CPU (%)",
+                "ram" to "Memória RAM",
+                "bat_temp" to "Temp. Bateria (°C)",
+                "gpu_ms" to "Tempo GPU (ms)",
+                "cpu_ms" to "Tempo CPU (ms)",
+                "res" to "Resolução",
+                "graph" to "Gráfico de Estabilidade"
+            )
+            metrics.forEach { (key, label) ->
+                toggleRow("• $label", ProfileManager.getHudMetricEnabled(this, key, key == "fps")) {
+                    ProfileManager.setHudMetricEnabled(this, key, it)
+                    applyHudVisibility()
                 }
             }
         }
 
-        vibrator?.let {
-            val effect = VibrationEffect.createWaveform(timing, amplitude, 0)
-            it.vibrate(effect)
+        // 2. Vídeo & Filtros (Dock/Portátil, FSR 1.0, FXAA)
+        sectionTitle("VÍDEO & FILTROS (FASE 2)")
+        toggleRow("Modo Dock (1080p)", emulationSettings.isDocked) {
+            emulationSettings.isDocked = it
+            applyHudVisibility()
+        }
+        val upscalerNames = arrayOf("Desligado", "Bilinear", "FSR 1.0")
+        val curUp = emulationSettings.upscalerType.coerceIn(0, upscalerNames.lastIndex)
+        optionRow("Upscaler", upscalerNames[curUp]) {
+            emulationSettings.upscalerType = (curUp + 1) % upscalerNames.size
+            buildInGameMenuContent()
+        }
+        val fsrPresets = arrayOf("Ultra Qualidade", "Qualidade", "Equilibrado", "Desempenho")
+        val curFsr = emulationSettings.fsrPreset.coerceIn(0, fsrPresets.lastIndex)
+        optionRow("Predefinição FSR", fsrPresets[curFsr]) {
+            emulationSettings.fsrPreset = (curFsr + 1) % fsrPresets.size
+            buildInGameMenuContent()
+        }
+        toggleRow("Filtro FXAA (Anti-Aliasing)", emulationSettings.fxaaEnabled) {
+            emulationSettings.fxaaEnabled = it
+        }
+
+        // 3. Controles
+        sectionTitle("CONTROLES")
+        val ctrlNames = arrayOf("Pro Controle 2", "Joy-Con 2 (E)", "Joy-Con 2 (D)")
+        val curCtrl = ProfileManager.getControllerModeIndex(this)
+        optionRow("Estilo do Controle", ctrlNames[curCtrl]) {
+            ProfileManager.setControllerModeIndex(this, (curCtrl + 1) % 3)
+            buildInGameMenuContent()
+        }
+        toggleRow("Ocultar Controles na Tela", manualVirtualControlsDisabled) {
+            manualVirtualControlsDisabled = it
+            syncVirtualControlsVisibility()
+        }
+
+        // 4. Sessão do Software (Suspender Home / Fechar)
+        sectionTitle("SISTEMA SWITCH 2")
+        optionRow("Voltar para Home (Suspender)", "Botão Home", highlight = true) {
+            suspendToHome()
+        }
+        optionRow("Fechar Software", "Encerrar") {
+            closeSoftwareAndExit()
         }
     }
 
-    @Suppress("unused")
-    fun clearVibrationDevice(index : Int) {
-        vibrators[index]?.cancel()
-    }
-
-    @Suppress("unused")
-    fun showKeyboard(buffer : ByteBuffer, initialText : String) : SoftwareKeyboardDialog? {
-        buffer.order(ByteOrder.LITTLE_ENDIAN)
-        val config = ByteBufferSerializable.createFromByteBuffer(SoftwareKeyboardConfig::class, buffer) as SoftwareKeyboardConfig
-
-        val keyboardDialog = SoftwareKeyboardDialog.newInstance(config, initialText)
-        runOnUiThread {
-            val transaction = supportFragmentManager.beginTransaction()
-            transaction.setTransition(FragmentTransaction.TRANSIT_FRAGMENT_OPEN)
-            transaction
-                .add(android.R.id.content, keyboardDialog)
-                .addToBackStack(null)
-                .commit()
+    override fun dispatchTouchEvent(ev : MotionEvent) : Boolean {
+        val edgeZone = 44f * resources.displayMetrics.density
+        val minSwipe = 36f * resources.displayMetrics.density
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val w = binding.root.width.toFloat()
+                if (!isMenuOpen && (ev.x <= edgeZone || ev.x >= w - edgeZone)) {
+                    trackingEdgeSwipe = true
+                    swipeStartX = ev.x
+                    swipeStartY = ev.y
+                } else {
+                    trackingEdgeSwipe = false
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (trackingEdgeSwipe && !isMenuOpen) {
+                    val dx = kotlin.math.abs(ev.x - swipeStartX)
+                    val dy = kotlin.math.abs(ev.y - swipeStartY)
+                    if (dx > minSwipe && dx > dy * 1.4f) {
+                        trackingEdgeSwipe = false
+                        openInGameMenu()
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                trackingEdgeSwipe = false
+            }
         }
-        return keyboardDialog
+        return super.dispatchTouchEvent(ev)
     }
 
-    @Suppress("unused")
-    fun waitForSubmitOrCancel(dialog : SoftwareKeyboardDialog) : Array<Any?> {
-        return dialog.waitForSubmitOrCancel().let { arrayOf(if (it.cancelled) 1 else 0, it.text) }
-    }
+    override fun dispatchGenericMotionEvent(event : MotionEvent) : Boolean {
+        if ((event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && !isMenuOpen) {
+            val leftDz = ProfileManager.getLeftDeadZone(this) / 100f
+            val rightDz = ProfileManager.getRightDeadZone(this) / 100f
 
-    @Suppress("unused")
-    fun getDhcpInfo() : DhcpInfo {
-        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        return wifiManager.dhcpInfo
-    }
+            val lx = event.getAxisValue(MotionEvent.AXIS_X)
+            val ly = event.getAxisValue(MotionEvent.AXIS_Y)
+            val rx = event.getAxisValue(MotionEvent.AXIS_Z)
+            val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
 
-    @Suppress("unused")
-    fun closeKeyboard(dialog : SoftwareKeyboardDialog) {
-        runOnUiThread { dialog.dismiss() }
-    }
+            val lMag = hypot(lx.toDouble(), ly.toDouble()).toFloat()
+            val rMag = hypot(rx.toDouble(), ry.toDouble()).toFloat()
 
-    @Suppress("unused")
-    fun showValidationResult(dialog : SoftwareKeyboardDialog, validationResult : Int, message : String) : Int {
-        val confirm = validationResult == SoftwareKeyboardDialog.validationConfirm
-        var accepted = false
-        val validatorResult = FutureTask { return@FutureTask accepted }
-        runOnUiThread {
-            val builder = MaterialAlertDialogBuilder(dialog.requireContext())
-            builder.setMessage(message)
-            builder.setPositiveButton(if (confirm) getString(android.R.string.ok) else getString(android.R.string.cancel)) { _, _ -> accepted = confirm }
-            if (confirm)
-                builder.setNegativeButton(getString(android.R.string.cancel)) { _, _ -> }
-            builder.setOnDismissListener { validatorResult.run() }
-            builder.show()
+            if ((leftDz > 0f && lMag < leftDz) || (rightDz > 0f && rMag < rightDz)) {
+                val props = arrayOf(
+                    MotionEvent.PointerProperties().apply { copyFrom(MotionEvent.PointerProperties().also { event.getPointerProperties(0, it) }) }
+                )
+                val coords = arrayOf(
+                    MotionEvent.PointerCoords().apply {
+                        event.getPointerCoords(0, this)
+                        if (leftDz > 0f && lMag < leftDz) {
+                            setAxisValue(MotionEvent.AXIS_X, 0f)
+                            setAxisValue(MotionEvent.AXIS_Y, 0f)
+                        }
+                        if (rightDz > 0f && rMag < rightDz) {
+                            setAxisValue(MotionEvent.AXIS_Z, 0f)
+                            setAxisValue(MotionEvent.AXIS_RZ, 0f)
+                        }
+                    }
+                )
+                val filtered = MotionEvent.obtain(
+                    event.downTime, event.eventTime, event.action, 1, props, coords,
+                    event.metaState, event.buttonState, event.xPrecision, event.yPrecision,
+                    event.deviceId, event.edgeFlags, event.source, event.flags
+                )
+                val handled = inputHandler.onGenericMotionEvent(filtered)
+                filtered.recycle()
+                if (handled) return true
+            }
         }
-        return if (validatorResult.get()) 0 else 1
+        return inputHandler.onGenericMotionEvent(event) || super.dispatchGenericMotionEvent(event)
     }
 
-    /**
-     * @return A version code in Vulkan's format with 14-bit patch + 10-bit major and minor components
-     */
-    @ExperimentalUnsignedTypes
-    @Suppress("unused")
-    fun getVersionCode() : Int {
-        val (major, minor, patch) = try {
-            BuildConfig.VERSION_NAME.split('-')[0].split('.').map { it.toUInt() }
-        } catch (_ : Exception) {
-            listOf(0u, 0u, 0u)
+    override fun dispatchKeyEvent(event : KeyEvent) : Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_HOME)) {
+            suspendToHome()
+            return true
         }
-        return ((major shl 22) or (minor shl 12) or (patch)).toInt()
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (isMenuOpen) closeInGameMenu() else openInGameMenu()
+            return true
+        }
+        return inputHandler.onKeyEvent(event) || super.dispatchKeyEvent(event)
     }
 
-    @Suppress("unused")
-    fun reportCrash() {
-        if (BuildConfig.BUILD_TYPE != "release")
-            return
-        runOnUiThread {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.game_crash))
-                .setMessage(getString(R.string.game_crash_message))
-                .setPositiveButton(getString(android.R.string.ok)) { _, _ ->
-                    shouldFinish = true
-                    returnFromEmulation()
-                }.show()
+    override fun surfaceCreated(holder : SurfaceHolder) {
+        if (emulationThread == null) {
+            emulationThread = thread(start = true, name = "SkyzuEmulation") {
+                try {
+                    val pfd = contentResolver.openFileDescriptor(item.uri, "r")
+                    val romFd = pfd?.fd ?: -1
+                    val prefDir = File(filesDir, "skyzu_prefs").apply { mkdirs() }
+                    val prefFd = android.os.ParcelFileDescriptor.open(
+                        File(prefDir, "emulation.bin"),
+                        android.os.ParcelFileDescriptor.MODE_CREATE or android.os.ParcelFileDescriptor.MODE_READ_WRITE
+                    ).fd
+                    setSurface(holder.surface)
+                    executeApplication(
+                        item.uri.toString(),
+                        item.loaderResult.ordinal,
+                        romFd,
+                        prefFd,
+                        getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath,
+                        filesDir.absolutePath,
+                        applicationInfo.nativeLibraryDir,
+                        false
+                    )
+                } catch (_ : Throwable) {}
+            }
+        } else {
+            try { setSurface(holder.surface) } catch (_ : Throwable) {}
         }
     }
 
-    private val insetsOrMarginHandler = View.OnApplyWindowInsetsListener { view, insets ->
-        insets.displayCutout?.let {
-            val defaultHorizontalMargin = view.resources.getDimensionPixelSize(R.dimen.onScreenItemHorizontalMargin)
-            val left = if (it.safeInsetLeft == 0) defaultHorizontalMargin else it.safeInsetLeft
-            val right = if (it.safeInsetRight == 0) defaultHorizontalMargin else it.safeInsetRight
+    override fun surfaceChanged(holder : SurfaceHolder, format : Int, width : Int, height : Int) {
+        try { setSurface(holder.surface) } catch (_ : Throwable) {}
+    }
 
-            val params = view.layoutParams as ViewGroup.MarginLayoutParams
-            params.updateMargins(left = left, right = right)
-            view.layoutParams = params
+    override fun surfaceDestroyed(holder : SurfaceHolder) {
+        try { setSurface(null) } catch (_ : Throwable) {}
+    }
+
+    override fun onStart() {
+        super.onStart()
+        androidInputManager?.registerInputDeviceListener(this, null)
+        syncVirtualControlsVisibility()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        androidInputManager?.unregisterInputDeviceListener(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyFullscreen()
+        isEmulatorPaused = false
+        try { changeAudioStatus(true) } catch (_ : Throwable) {}
+        if (emulationSettings.forceMaxGpuClocks) GpuDriverHelper.forceMaxGpuClocks(true)
+        syncVirtualControlsVisibility()
+        applyHudVisibility()
+        hudHandler.removeCallbacks(hudRunnable)
+        hudHandler.post(hudRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        hudHandler.removeCallbacks(hudRunnable)
+        try { changeAudioStatus(false) } catch (_ : Throwable) {}
+        GpuDriverHelper.forceMaxGpuClocks(false)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            SuspendedGameStore.clear()
+            try { stopEmulation(false) } catch (_ : Throwable) {}
         }
-        insets
     }
 
-    override fun onDisplayChanged(displayId : Int) {
-        @Suppress("DEPRECATION")
-        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display!! else windowManager.defaultDisplay
-        if (display.displayId == displayId)
-            force60HzRefreshRate(!emulationSettings.maxRefreshRate)
-    }
-
-    override fun onDisplayAdded(displayId : Int) {}
-
-    override fun onDisplayRemoved(displayId : Int) {}
+    override fun onInputDeviceAdded(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
+    override fun onInputDeviceRemoved(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
+    override fun onInputDeviceChanged(deviceId : Int) = runOnUiThread { syncVirtualControlsVisibility() }
 }

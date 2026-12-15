@@ -14,11 +14,10 @@ import androidx.core.view.isVisible
 import androidx.viewbinding.ViewBinding
 import org.stratoemu.strato.R
 import org.stratoemu.strato.data.AppItem
-import org.stratoemu.strato.databinding.AppItemGridBinding
-import org.stratoemu.strato.databinding.AppItemGridCompactBinding
-import org.stratoemu.strato.databinding.AppItemLinearBinding
 import org.stratoemu.strato.databinding.AppItemSwitchDockBinding
+import org.stratoemu.strato.ui.Switch2SelectionDrawable
 import org.stratoemu.strato.utils.ConsoleSoundManager
+import org.stratoemu.strato.utils.SuspendedGameStore
 
 sealed class LayoutType(val builder : (parent : ViewGroup) -> ViewBinding) {
     object List : LayoutType({ SwitchDockBinding(it) })
@@ -72,18 +71,26 @@ class AppViewItem(
         binding.textAuthor.text = item.author
         binding.icon.setImageBitmap(item.bitmapIcon)
 
+        binding.root.findViewById<TextView>(R.id.playing_badge)?.isVisible = SuspendedGameStore.isPlaying(item)
         val clickView = binding.root.findViewById<View>(R.id.item_click_layout)
         val ringView = binding.root.findViewById<View>(R.id.selection_ring)
         val selected = isSelectedProvider?.invoke(item) == true
 
-        ringView?.isVisible = selected
-        val targetScale = if (selected) 1.05f else 1.0f
+        ringView?.let { ring ->
+            ring.isVisible = selected
+            if (selected) {
+                Switch2SelectionDrawable.attachTo(ring, cornerRadiusDp = 18f, strokeWidthDp = 4f)
+            } else {
+                Switch2SelectionDrawable.clearFrom(ring)
+            }
+        }
+        val targetScale = if (selected) 1.07f else 1.0f
         clickView.animate().cancel()
         clickView.animate()
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(150)
-            .setInterpolator(OvershootInterpolator(1.2f))
+            .setDuration(170)
+            .setInterpolator(OvershootInterpolator(1.6f))
             .start()
 
         clickView.setOnClickListener {
