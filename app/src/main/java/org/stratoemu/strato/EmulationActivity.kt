@@ -7,6 +7,8 @@ package org.stratoemu.strato
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.AssetManager
+import android.os.Environment
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -42,6 +44,7 @@ import org.stratoemu.strato.input.InputHandler
 import org.stratoemu.strato.input.InputManager
 import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.settings.EmulationSettings
+import org.stratoemu.strato.settings.NativeSettings
 import org.stratoemu.strato.ui.Switch2SelectionDrawable
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GpuDriverHelper
@@ -103,11 +106,12 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
         romUri : String,
         romType : Int,
         romFd : Int,
-        preferencesFd : Int,
+        settings : NativeSettings,
         publicAppFilesPath : String,
         privateAppFilesPath : String,
         nativeLibraryPath : String,
-        enableDebug : Boolean
+        downloadPath : String,
+        assetManager : AssetManager
     )
 
     private external fun stopEmulation(join : Boolean) : Boolean
@@ -407,22 +411,26 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
         sectionTitle("VÍDEO & FILTROS (FASE 2)")
         toggleRow("Modo Dock (1080p)", emulationSettings.isDocked) {
             emulationSettings.isDocked = it
+            try { NativeSettings(this, emulationSettings).updateNative() } catch (_ : Throwable) {}
             applyHudVisibility()
         }
         val upscalerNames = arrayOf("Desligado", "Bilinear", "FSR 1.0")
         val curUp = emulationSettings.upscalerMode.coerceIn(0, upscalerNames.lastIndex)
         optionRow("Upscaler", upscalerNames[curUp]) {
             emulationSettings.upscalerMode = (curUp + 1) % upscalerNames.size
+            try { NativeSettings(this, emulationSettings).updateNative() } catch (_ : Throwable) {}
             buildInGameMenuContent()
         }
         val fsrPresets = arrayOf("Desempenho", "Qualidade", "Nitidez Máxima")
         val curFsr = emulationSettings.upscalerPreset.coerceIn(0, fsrPresets.lastIndex)
         optionRow("Predefinição FSR", fsrPresets[curFsr]) {
             emulationSettings.upscalerPreset = (curFsr + 1) % fsrPresets.size
+            try { NativeSettings(this, emulationSettings).updateNative() } catch (_ : Throwable) {}
             buildInGameMenuContent()
         }
         toggleRow("Filtro FXAA (Anti-Aliasing)", emulationSettings.antiAliasingMode == 1) {
             emulationSettings.antiAliasingMode = if (it) 1 else 0
+            try { NativeSettings(this, emulationSettings).updateNative() } catch (_ : Throwable) {}
         }
 
         // 3. Controles
@@ -542,23 +550,25 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, AndroidIn
                 try {
                     val pfd = contentResolver.openFileDescriptor(item.uri, "r")
                     val romFd = pfd?.fd ?: -1
-                    val prefDir = File(filesDir, "skyzu_prefs").apply { mkdirs() }
-                    val prefFd = android.os.ParcelFileDescriptor.open(
-                        File(prefDir, "emulation.bin"),
-                        android.os.ParcelFileDescriptor.MODE_CREATE or android.os.ParcelFileDescriptor.MODE_READ_WRITE
-                    ).fd
+                    val publicPath = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+                    val downloadPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)?.absolutePath ?: publicPath
+                    val nativeSettings = NativeSettings(this@EmulationActivity, emulationSettings)
                     setSurface(holder.surface)
                     executeApplication(
                         item.uri.toString(),
-                        item.loaderResult.ordinal,
+                        item.format.ordinal,
                         romFd,
-                        prefFd,
-                        getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath,
+                        nativeSettings,
+                        publicPath,
                         filesDir.absolutePath,
                         applicationInfo.nativeLibraryDir,
-                        false
+                        downloadPath,
+                        assets
                     )
-                } catch (_ : Throwable) {}
+                    pfd?.close()
+                } catch (t : Throwable) {
+                    t.printStackTrace()
+                }
             }
         } else {
             try { setSurface(holder.surface) } catch (_ : Throwable) {}

@@ -246,8 +246,8 @@
 
         <ImageView
             android:id="@+id/console_controller_icon"
-            android:layout_width="26dp"
-            android:layout_height="20dp"
+            android:layout_width="32dp"
+            android:layout_height="24dp"
             android:contentDescription="Alternar controle (segure para menu)"
             app:srcCompat="@drawable/ic_controller_pro" />
     </LinearLayout>
