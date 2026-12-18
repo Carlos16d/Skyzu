@@ -18,7 +18,13 @@ namespace skyline::crypto {
 
         using Key128 = std::array<u8, 16>;
         using Key256 = std::array<u8, 32>;
-        using IndexedKeys128 = std::array<std::optional<Key128>, 20>;
+
+        /**
+         * @brief How many key generations there are room for, each firmware update that changes the keys adds one. A key of a higher generation than this isn't stored
+         */
+        static constexpr size_t KeyGenerations{0x40};
+
+        using IndexedKeys128 = std::array<std::optional<Key128>, KeyGenerations>;
 
         std::optional<Key256> headerKey;
 

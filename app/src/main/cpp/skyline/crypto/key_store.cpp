@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <charconv>
 #include <vfs/os_filesystem.h>
 #include "key_store.h"
 
@@ -13,22 +14,46 @@ namespace skyline::crypto {
             ReadPairs(root.OpenFile("prod.keys"), &KeyStore::PopulateKeys);
     }
 
+    namespace {
+        /**
+         * @return The text without the spaces, tabs and carriage returns around it
+         */
+        std::string_view Trim(std::string_view text) {
+            constexpr std::string_view whitespace{" \t\r"};
+            auto start{text.find_first_not_of(whitespace)};
+            if (start == std::string_view::npos)
+                return {};
+            return text.substr(start, text.find_last_not_of(whitespace) - start + 1);
+        }
+    }
+
     void KeyStore::ReadPairs(const std::shared_ptr<vfs::Backing> &backing, ReadPairsCallback callback) {
         std::vector<char> fileContent(backing->size);
         backing->Read(span(fileContent));
 
-        auto lineStart{fileContent.begin()};
-        std::vector<char>::iterator lineEnd;
-        while ((lineEnd = std::find(lineStart, fileContent.end(), '\n')) != fileContent.end()) {
-            auto keyEnd{std::find(lineStart, lineEnd, '=')};
-            if (keyEnd == lineEnd)
-                throw exception("Invalid key file");
+        std::string_view content(fileContent.data(), fileContent.size());
+        size_t lineStart{};
+        while (lineStart < content.size()) {
+            // The last line is read even if the file doesn't end with a new line
+            size_t lineEnd{content.find('\n', lineStart)};
+            if (lineEnd == std::string_view::npos)
+                lineEnd = content.size();
 
-            std::string_view key(&*lineStart, static_cast<size_t>(keyEnd - lineStart));
-            std::string_view value(&*(keyEnd + 1), static_cast<size_t>(lineEnd - keyEnd - 1));
-            (this->*callback)(key, value);
-
+            std::string_view line{content.substr(lineStart, lineEnd - lineStart)};
             lineStart = lineEnd + 1;
+
+            // A line that isn't a key (a comment, an empty line) or a key that can't be read doesn't stop the other keys from being read
+            auto separator{line.find('=')};
+            if (separator == std::string_view::npos)
+                continue;
+
+            std::string_view key{Trim(line.substr(0, separator))};
+            std::string_view value{Trim(line.substr(separator + 1))};
+            try {
+                (this->*callback)(key, value);
+            } catch (const std::exception &e) {
+                LOGW("Skipping the key '{}' that couldn't be read: {}", key, e.what());
+            }
         }
     }
 
@@ -55,7 +80,18 @@ namespace skyline::crypto {
         if (keyName.size() > 2) {
             auto it{indexedKey128Names.find(keyName.substr(0, keyName.size() - 2))};
             if (it != indexedKey128Names.end()) {
-                size_t index{std::stoul(std::string(keyName.substr(it->first.size())), nullptr, 16)};
+                // The key generation is the hexadecimal number at the end of the name, it can't be used to index the array before it is checked
+                auto generation{keyName.substr(it->first.size())};
+                size_t index{};
+                auto [end, error]{std::from_chars(generation.data(), generation.data() + generation.size(), index, 16)};
+                if (error != std::errc{} || end != generation.data() + generation.size())
+                    return;
+
+                if (index >= it->second.size()) {
+                    LOGW("Skipping the key '{}' since it is for a key generation that isn't supported yet", keyName);
+                    return;
+                }
+
                 it->second[index] = util::HexStringToArray<16>(value);
             }
         }

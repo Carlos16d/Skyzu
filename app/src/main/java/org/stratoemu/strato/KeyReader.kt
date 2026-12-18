@@ -63,35 +63,7 @@ object KeyReader {
 
         context.contentResolver.openInputStream(uri)?.use { inputStream ->
             tmpOutputFile.bufferedWriter().use { writer ->
-                valid = inputStream.bufferedReader().useLines {
-                    for (line in it) {
-                        if (line.startsWith(";") || line.isBlank()) continue
-
-                        val pair = line.split("=")
-                        if (pair.size != 2)
-                            return@useLines false
-
-                        val key = pair[0].trim()
-                        val value = pair[1].trim()
-                        when (keyType) {
-                            KeyType.Title -> {
-                                if (key.length != 32 && !isHexString(key))
-                                    return@useLines false
-                                if (value.length != 32 && !isHexString(value))
-                                    return@useLines false
-                            }
-                            KeyType.Prod -> {
-                                if (!key.contains("_"))
-                                    return@useLines false
-                                if (!isHexString(value))
-                                    return@useLines false
-                            }
-                        }
-
-                        writer.append("$key=$value\n")
-                    }
-                    true
-                }
+                valid = inputStream.bufferedReader().useLines { writeKeys(it, keyType, writer) > 0 }
             }
         }
 
@@ -118,6 +90,38 @@ object KeyReader {
         }
 
         return ImportResult.Success
+    }
+
+    /**
+     * Writes the keys of a keys file as "name=value" lines. What isn't a key (comments, empty lines, text that isn't a key) is left out instead of making the whole file invalid, since the files that the tools make aren't always clean (a byte order mark at the start, "#" comments, a note after the key...)
+     *
+     * @return How many keys were written, none means that the file isn't a keys file
+     */
+    internal fun writeKeys(lines : Sequence<String>, keyType : KeyType, writer : Appendable) : Int {
+        var written = 0
+        for ((index, rawLine) in lines.withIndex()) {
+            val line = (if (index == 0) rawLine.removePrefix("\uFEFF") else rawLine).trim()
+            if (line.isEmpty() || line.startsWith(";") || line.startsWith("#"))
+                continue
+
+            val separator = line.indexOf('=')
+            if (separator <= 0)
+                continue
+
+            val key = line.substring(0, separator).trim()
+            val value = line.substring(separator + 1).substringBefore(';').trim()
+            val valid = when (keyType) {
+                KeyType.Title -> key.length == 32 && isHexString(key) && value.length == 32 && isHexString(value)
+                KeyType.Prod -> key.contains("_") && value.isNotEmpty() && isHexString(value)
+            }
+            if (!valid)
+                continue
+
+            writer.append("$key=$value\n")
+            written++
+        }
+
+        return written
     }
 
     private fun isHexString(str : String) : Boolean {

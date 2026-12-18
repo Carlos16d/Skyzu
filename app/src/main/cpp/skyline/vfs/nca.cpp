@@ -140,12 +140,13 @@ namespace skyline::vfs {
         u8 keyGeneration{GetKeyGeneration()};
 
         auto titleKey{keyStore->GetTitleKey(header.rightsId)};
-        auto &titleKek{keyStore->titleKek[keyGeneration]};
-
         if (!titleKey)
             throw loader_exception(LoaderResult::MissingTitleKey);
-        if (!titleKek)
+
+        // A key generation that there is no room for in the key store is a key that is missing
+        if (keyGeneration >= keyStore->titleKek.size() || !keyStore->titleKek[keyGeneration])
             throw loader_exception(LoaderResult::MissingTitleKek);
+        auto &titleKek{keyStore->titleKek[keyGeneration]};
 
         crypto::AesCipher cipher(*titleKek, MBEDTLS_CIPHER_AES_128_ECB);
         cipher.Decrypt(*titleKey);
@@ -156,10 +157,11 @@ namespace skyline::vfs {
         auto keyArea{[this, &type](crypto::KeyStore::IndexedKeys128 &keys) {
             u8 keyGeneration{GetKeyGeneration()};
 
-            auto &keyArea{keys[keyGeneration]};
-
-            if (!keyArea)
+            // A key generation that there is no room for in the key store is a key that is missing
+            if (keyGeneration >= keys.size() || !keys[keyGeneration])
                 throw loader_exception(LoaderResult::MissingKeyArea);
+
+            auto &keyArea{keys[keyGeneration]};
 
             size_t keyAreaIndex;
             switch (type) {

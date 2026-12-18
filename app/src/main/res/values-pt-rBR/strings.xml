@@ -19,6 +19,7 @@
     <string name="prod_keys">Chaves de Produção (prod.keys)</string>
     <string name="title_keys">Chaves de Título (title.keys)</string>
     <string name="firmware">Firmware</string>
+    <string name="import_firmware_missing_keys">As chaves instaladas não conseguem abrir este firmware. Instale o prod.keys mais recente e tente novamente.</string>
     <string name="save_data_manager">Gerenciador de Saves</string>
     <string name="upscaler_mode">Upscaler (Super Resolução)</string>
     <string name="upscaler_preset">Predefinição do Upscaler</string>

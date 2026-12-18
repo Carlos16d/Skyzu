@@ -21,11 +21,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.FilenameFilter
 import java.io.IOException
 
 class FirmwareImportPreference @JvmOverloads constructor(context : Context, attrs : AttributeSet? = null, defStyleAttr : Int = androidx.preference.R.attr.preferenceStyle) : Preference(context, attrs, defStyleAttr) {
-    private class Firmware(val valid : Boolean, val version : String)
+    private class Firmware(val valid : Boolean, val version : String, val missingKeys : Boolean = false)
 
     private val firmwarePath = File(context.getPublicFilesDir().canonicalPath + "/switch/nand/system/Contents/registered/")
     private val keysPath = "${context.filesDir.canonicalPath}/keys/"
@@ -49,7 +48,9 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                     ZipUtils.unzip(inputZip, cacheFirmwareDir)
 
                     val firmware = isFirmwareValid(cacheFirmwareDir)
-                    messageToShow = if (!firmware.valid) {
+                    messageToShow = if (firmware.missingKeys) {
+                        R.string.import_firmware_missing_keys
+                    } else if (!firmware.valid) {
                         R.string.import_firmware_invalid_contents
                     } else {
                         firmwarePath.deleteRecursively()
@@ -92,20 +93,31 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
     override fun onClick() = documentPicker.launch(arrayOf("application/zip"))
 
     /**
-     * Checks if the given directory stores a valid firmware. For that, all files must be NCAs and
-     * one of them must store the firmware version.
-     * @return A pair that tells if the firmware is valid, and if so, which firmware version it is
+     * Checks if the given directory stores a valid firmware. For that, one of the NCAs in it must store the firmware version.
+     * The zip of a firmware can have the NCAs in a folder and can have other files (a readme...), only the NCAs matter so they are moved to the top of the directory and everything else is removed.
+     * @return If the firmware is valid and which version it is, or that the keys that are installed aren't new enough to open it
      */
     private fun isFirmwareValid(cacheFirmwareDir : File) : Firmware {
-        val filterNCA = FilenameFilter { _, dirName -> dirName.endsWith(".nca") }
+        val ncas = cacheFirmwareDir.walkTopDown().filter { it.isFile && it.name.endsWith(".nca", ignoreCase = true) }.toList()
+        if (ncas.isEmpty())
+            return Firmware(false, "")
 
-        val unfilteredNumOfFiles = cacheFirmwareDir.list()?.size ?: -1
-        val filteredNumOfFiles = cacheFirmwareDir.list(filterNCA)?.size ?: -2
+        for (nca in ncas) {
+            if (nca.parentFile != cacheFirmwareDir && !nca.renameTo(File(cacheFirmwareDir, nca.name)))
+                return Firmware(false, "")
+        }
 
-        return if (unfilteredNumOfFiles == filteredNumOfFiles) {
-            val version = fetchFirmwareVersion(cacheFirmwareDir.path, keysPath)
-            Firmware(version.isNotEmpty(), version)
-        } else Firmware(false, "")
+        cacheFirmwareDir.listFiles()?.forEach {
+            if (!it.isFile || !it.name.endsWith(".nca", ignoreCase = true))
+                it.deleteRecursively()
+        }
+
+        val version = fetchFirmwareVersion(cacheFirmwareDir.path, keysPath)
+        return when {
+            version == "!keys" -> Firmware(false, "", true)
+            version.isEmpty() -> Firmware(false, "")
+            else -> Firmware(true, version)
+        }
     }
 
     private external fun fetchFirmwareVersion(systemArchivesPath : String, keysPath : String) : String
