@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path name="skyzu_album" path="skyzu_album/" />
+    <external-files-path name="skyzu_mods" path="skyzu_mods/" />
+    <external-files-path name="skyzu_translations" path="skyzu_translations/" />
+    <external-files-path name="skyzu_drivers" path="skyzu_drivers/" />
+</paths>

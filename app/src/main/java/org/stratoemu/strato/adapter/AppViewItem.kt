@@ -1,8 +1,3 @@
-/*
- * SPDX-License-Identifier: MPL-2.0
- * Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
- */
-
 package org.stratoemu.strato.adapter
 
 import android.view.View
@@ -14,13 +9,11 @@ import androidx.core.view.isVisible
 import androidx.viewbinding.ViewBinding
 import org.stratoemu.strato.R
 import org.stratoemu.strato.data.AppItem
-import org.stratoemu.strato.databinding.AppItemGridBinding
-import org.stratoemu.strato.databinding.AppItemGridCompactBinding
-import org.stratoemu.strato.databinding.AppItemLinearBinding
 import org.stratoemu.strato.databinding.AppItemSwitchDockBinding
+import org.stratoemu.strato.ui.Switch2FocusRingView
 import org.stratoemu.strato.utils.ConsoleSoundManager
 
-sealed class LayoutType(val builder : (parent : ViewGroup) -> ViewBinding) {
+sealed class LayoutType(val builder: (parent: ViewGroup) -> ViewBinding) {
     object List : LayoutType({ SwitchDockBinding(it) })
     object Grid : LayoutType({ SwitchDockBinding(it) })
     object GridCompact : LayoutType({ SwitchDockBinding(it) })
@@ -31,20 +24,20 @@ sealed class LayoutType(val builder : (parent : ViewGroup) -> ViewBinding) {
     }
 }
 
-data class LayoutBindingFactory(private val layoutType : LayoutType) : ViewBindingFactory {
-    override fun createBinding(parent : ViewGroup) = layoutType.builder(parent)
+data class LayoutBindingFactory(private val layoutType: LayoutType) : ViewBindingFactory {
+    override fun createBinding(parent: ViewGroup) = layoutType.builder(parent)
 }
 
 interface LayoutBinding<V : ViewBinding> : ViewBinding {
-    val binding : V
+    val binding: V
     override fun getRoot() = binding.root
-    val textTitle : TextView
-    val textVersion : TextView
-    val textAuthor : TextView
-    val icon : ImageView
+    val textTitle: TextView
+    val textVersion: TextView
+    val textAuthor: TextView
+    val icon: ImageView
 }
 
-class SwitchDockBinding(parent : ViewGroup) : LayoutBinding<AppItemSwitchDockBinding> {
+class SwitchDockBinding(parent: ViewGroup) : LayoutBinding<AppItemSwitchDockBinding> {
     override val binding = AppItemSwitchDockBinding.inflate(parent.inflater(), parent, false)
     override val textTitle = binding.textTitle
     override val textVersion = binding.textVersion
@@ -52,20 +45,20 @@ class SwitchDockBinding(parent : ViewGroup) : LayoutBinding<AppItemSwitchDockBin
     override val icon = binding.icon
 }
 
-private typealias InteractionFunction = (appItem : AppItem) -> Unit
+private typealias InteractionFunction = (appItem: AppItem) -> Unit
 
 class AppViewItem(
-    var layoutType : LayoutType,
-    val item : AppItem,
-    private val onClick : InteractionFunction,
-    private val onLongClick : InteractionFunction,
-    private val onSelected : ((appItem : AppItem) -> Unit)? = null,
-    private val isSelectedProvider : ((appItem : AppItem) -> Boolean)? = null
+    var layoutType: LayoutType,
+    val item: AppItem,
+    private val onClick: InteractionFunction,
+    private val onLongClick: InteractionFunction,
+    private val onSelected: ((appItem: AppItem) -> Unit)? = null,
+    private val isSelectedProvider: ((appItem: AppItem) -> Boolean)? = null
 ) : GenericListItem<LayoutBinding<*>>() {
 
     override fun getViewBindingFactory() = LayoutBindingFactory(layoutType)
 
-    override fun bind(holder : GenericViewHolder<LayoutBinding<*>>, position : Int) {
+    override fun bind(holder: GenericViewHolder<LayoutBinding<*>>, position: Int) {
         val binding = holder.binding
         binding.textTitle.text = item.title
         binding.textVersion.text = item.version ?: item.loaderResultString(binding.root.context)
@@ -76,14 +69,21 @@ class AppViewItem(
         val ringView = binding.root.findViewById<View>(R.id.selection_ring)
         val selected = isSelectedProvider?.invoke(item) == true
 
+        if (ringView is Switch2FocusRingView) {
+            ringView.isCircle = false
+            ringView.cornerRadiusDp = 17f
+            ringView.strokeWidthDp = 3.2f
+            ringView.showWhiteInnerRim = true
+        }
         ringView?.isVisible = selected
-        val targetScale = if (selected) 1.05f else 1.0f
+
+        val targetScale = if (selected) 1.045f else 1.0f
         clickView.animate().cancel()
         clickView.animate()
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(150)
-            .setInterpolator(OvershootInterpolator(1.2f))
+            .setDuration(145)
+            .setInterpolator(OvershootInterpolator(1.18f))
             .start()
 
         clickView.setOnClickListener {
@@ -103,8 +103,6 @@ class AppViewItem(
     }
 
     override fun key() = item.key()
-
-    override fun areItemsTheSame(other : GenericListItem<LayoutBinding<*>>) = key() == other.key()
-
-    override fun areContentsTheSame(other : GenericListItem<LayoutBinding<*>>) = other is AppViewItem && item == other.item
+    override fun areItemsTheSame(other: GenericListItem<LayoutBinding<*>>) = key() == other.key()
+    override fun areContentsTheSame(other: GenericListItem<LayoutBinding<*>>) = other is AppViewItem && item == other.item
 }

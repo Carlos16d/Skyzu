@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="logoBackground">#121212</color>
-
     <color name="colorPerfStatsPrimary">#9FFFFF00</color>
     <color name="colorPerfStatsSecondary">#9F00FFFF</color>
+    <color name="seed">#0A66E0</color>
 
-    <color name="seed">#1973E7</color>
-    <color name="md_theme_light_primary">#005BBF</color>
+    <color name="md_theme_light_primary">#0A66E0</color>
     <color name="md_theme_light_onPrimary">#FFFFFF</color>
     <color name="md_theme_light_primaryContainer">#D7E2FF</color>
     <color name="md_theme_light_onPrimaryContainer">#001A40</color>
@@ -22,22 +21,22 @@
     <color name="md_theme_light_errorContainer">#FFDAD6</color>
     <color name="md_theme_light_onError">#FFFFFF</color>
     <color name="md_theme_light_onErrorContainer">#410002</color>
-    <color name="md_theme_light_background">#FEFBFF</color>
-    <color name="md_theme_light_onBackground">#1B1B1F</color>
-    <color name="md_theme_light_surface">#FEFBFF</color>
-    <color name="md_theme_light_onSurface">#1B1B1F</color>
-    <color name="md_theme_light_surfaceVariant">#E1E2EC</color>
+    <color name="md_theme_light_background">#EBEBED</color>
+    <color name="md_theme_light_onBackground">#18181D</color>
+    <color name="md_theme_light_surface">#FFFFFF</color>
+    <color name="md_theme_light_onSurface">#18181D</color>
+    <color name="md_theme_light_surfaceVariant">#F6F6F8</color>
     <color name="md_theme_light_onSurfaceVariant">#44474F</color>
     <color name="md_theme_light_outline">#74777F</color>
     <color name="md_theme_light_inverseOnSurface">#F2F0F4</color>
     <color name="md_theme_light_inverseSurface">#2F3033</color>
-    <color name="md_theme_light_inversePrimary">#ACC7FF</color>
+    <color name="md_theme_light_inversePrimary">#47C4FF</color>
     <color name="md_theme_light_shadow">#000000</color>
-    <color name="md_theme_light_surfaceTint">#005BBF</color>
+    <color name="md_theme_light_surfaceTint">#0A66E0</color>
     <color name="md_theme_light_outlineVariant">#C4C6D0</color>
     <color name="md_theme_light_scrim">#000000</color>
 
-    <color name="md_theme_dark_primary">#ACC7FF</color>
+    <color name="md_theme_dark_primary">#47C4FF</color>
     <color name="md_theme_dark_onPrimary">#002E68</color>
     <color name="md_theme_dark_primaryContainer">#004492</color>
     <color name="md_theme_dark_onPrimaryContainer">#D7E2FF</color>
@@ -53,37 +52,37 @@
     <color name="md_theme_dark_errorContainer">#93000A</color>
     <color name="md_theme_dark_onError">#690005</color>
     <color name="md_theme_dark_onErrorContainer">#FFDAD6</color>
-    <color name="md_theme_dark_background">#1B1B1F</color>
-    <color name="md_theme_dark_onBackground">#E3E2E6</color>
-    <color name="md_theme_dark_surface">#1B1B1F</color>
-    <color name="md_theme_dark_onSurface">#E3E2E6</color>
-    <color name="md_theme_dark_surfaceVariant">#44474F</color>
-    <color name="md_theme_dark_onSurfaceVariant">#C4C6D0</color>
+    <color name="md_theme_dark_background">#2B2D33</color>
+    <color name="md_theme_dark_onBackground">#FFFFFF</color>
+    <color name="md_theme_dark_surface">#3A3D47</color>
+    <color name="md_theme_dark_onSurface">#FFFFFF</color>
+    <color name="md_theme_dark_surfaceVariant">#363943</color>
+    <color name="md_theme_dark_onSurfaceVariant">#E3E6ED</color>
     <color name="md_theme_dark_outline">#8E9099</color>
     <color name="md_theme_dark_inverseOnSurface">#1B1B1F</color>
     <color name="md_theme_dark_inverseSurface">#E3E2E6</color>
-    <color name="md_theme_dark_inversePrimary">#005BBF</color>
+    <color name="md_theme_dark_inversePrimary">#0A66E0</color>
     <color name="md_theme_dark_shadow">#000000</color>
-    <color name="md_theme_dark_surfaceTint">#ACC7FF</color>
-    <color name="md_theme_dark_outlineVariant">#44474F</color>
+    <color name="md_theme_dark_surfaceTint">#47C4FF</color>
+    <color name="md_theme_dark_outlineVariant">#4D515E</color>
     <color name="md_theme_dark_scrim">#000000</color>
 
-    <!-- 3 Temas Oficiais Skyzu Switch 2 -->
-    <color name="skyzu_white_bg">#F2F2F5</color>
+    <!-- 3 Temas Oficiais Skyzu Switch 2: BRANCO, CINZA e PRETO -->
+    <color name="skyzu_white_bg">#EBEBED</color>
     <color name="skyzu_white_surface">#FFFFFF</color>
-    <color name="skyzu_white_dock">#E6E6EC</color>
-    <color name="skyzu_white_on_bg">#1A1A1E</color>
-    <color name="skyzu_white_accent">#0066FF</color>
+    <color name="skyzu_white_dock">#F6F6F8</color>
+    <color name="skyzu_white_on_bg">#18181D</color>
+    <color name="skyzu_white_accent">#0A66E0</color>
 
-    <color name="skyzu_gray_bg">#2D2D30</color>
-    <color name="skyzu_gray_surface">#3A3A3F</color>
-    <color name="skyzu_gray_dock">#35353B</color>
-    <color name="skyzu_gray_on_bg">#F2F2F7</color>
-    <color name="skyzu_gray_accent">#00C2FF</color>
+    <color name="skyzu_gray_bg">#2B2D33</color>
+    <color name="skyzu_gray_surface">#3A3D47</color>
+    <color name="skyzu_gray_dock">#363943</color>
+    <color name="skyzu_gray_on_bg">#FFFFFF</color>
+    <color name="skyzu_gray_accent">#47C4FF</color>
 
     <color name="skyzu_oled_bg">#000000</color>
-    <color name="skyzu_oled_surface">#0F0F12</color>
-    <color name="skyzu_oled_dock">#141418</color>
+    <color name="skyzu_oled_surface">#16181F</color>
+    <color name="skyzu_oled_dock">#161820</color>
     <color name="skyzu_oled_on_bg">#FFFFFF</color>
-    <color name="skyzu_oled_accent">#00E5FF</color>
+    <color name="skyzu_oled_accent">#47C4FF</color>
 </resources>
