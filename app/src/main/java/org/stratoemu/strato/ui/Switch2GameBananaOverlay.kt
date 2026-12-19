@@ -121,12 +121,13 @@ object Switch2GameBananaOverlay {
     fun show(context: Context, initialGameTitle: String? = null) {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
-        val bg = resolveColor(context, android.R.attr.colorBackground, Color.parseColor("#2B2D33"))
-        val surface = resolveColor(context, com.google.android.material.R.attr.colorSurface, Color.parseColor("#3A3D47"))
-        val surface2 = resolveColor(context, com.google.android.material.R.attr.colorSurfaceVariant, Color.parseColor("#4D515E"))
-        val onBg = resolveColor(context, com.google.android.material.R.attr.colorOnBackground, Color.WHITE)
-        val accent = resolveColor(context, com.google.android.material.R.attr.colorPrimary, Color.parseColor("#47C4FF"))
-        val divider = Color.argb(38, Color.red(onBg), Color.green(onBg), Color.blue(onBg))
+        val p = Switch2UiKit.palette(context)
+        val bg = p.bg
+        val surface = p.surface
+        val surface2 = p.surface2
+        val onBg = p.text
+        val accent = p.accent
+        val divider = p.divider
 
         var presetIdx = guessPresetIndex(initialGameTitle)
         var searchQuery = ""
@@ -190,22 +191,31 @@ object Switch2GameBananaOverlay {
             columnCount = 3
             clipChildren = false
             clipToPadding = false
-            setPadding(0, px(8f), 0, px(12f))
+            setPadding(0, px(8f), 0, px(18f))
         }
         scroll.addView(grid)
         root.addView(scroll)
 
-        // Rodapé fixo
+        // Rodapé fixo com cápsulas circulares pretas estilo Switch 2
         root.addView(View(context).apply {
             setBackgroundColor(divider)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f))
         })
-        root.addView(TextView(context).apply {
-            text = "L/R: Trocar jogo • Y: Pesquisar • A: Abrir fotos e baixar • B: Voltar"
-            textSize = 11.5f
-            setTextColor(onBg)
-            alpha = 0.72f
+        root.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(6f), 0, 0)
+            addView(TextView(context).apply {
+                text = "D-Pad: Navegar"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(p.muted)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Switch2UiKit.makeHintItem(context, "L/R", "Jogo", isShoulder = true))
+            addView(Switch2UiKit.makeHintItem(context, "Y", "Buscar"))
+            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss() })
+            addView(Switch2UiKit.makeHintItem(context, "A", "Abrir"))
         })
 
         val cardRings = mutableListOf<Switch2FocusRingView>()
@@ -278,12 +288,19 @@ object Switch2GameBananaOverlay {
             dCol.addView(filesCol)
             dScroll.addView(dCol)
             dRoot.addView(dScroll)
-            dRoot.addView(TextView(context).apply {
-                text = "◀/▶: Trocar foto • ▲/▼: Arquivo • A: Baixar direto no console • B: Fechar"
-                textSize = 11.5f
-                setTextColor(onBg)
-                alpha = 0.72f
+            dRoot.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, px(6f), 0, 0)
+                addView(TextView(context).apply {
+                    text = "◀/▶: Foto • ▲/▼: Arquivo"
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(p.muted)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(Switch2UiKit.makeHintItem(context, "B", "Fechar") { ConsoleSoundManager.playBack(); detail.dismiss() })
+                addView(Switch2UiKit.makeHintItem(context, "A", "Baixar"))
             })
             detail.setContentView(dRoot)
 
@@ -520,9 +537,9 @@ object Switch2GameBananaOverlay {
                             clipToPadding = false
                             layoutParams = GridLayout.LayoutParams().apply {
                                 width = 0
-                                height = px(142f)
+                                height = px(158f)
                                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                                setMargins(px(4f), px(4f), px(4f), px(4f))
+                                setMargins(px(5f), px(5f), px(5f), px(5f))
                             }
                         }
                         val ring = Switch2FocusRingView(context).apply {
@@ -549,25 +566,27 @@ object Switch2GameBananaOverlay {
                         val thumbView = ImageView(context).apply {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                             setBackgroundColor(surface2)
-                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(84f))
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(80f))
                         }
                         mod.thumbUrl?.let { loadRemoteBitmap(it, thumbView) }
                         card.addView(thumbView)
                         card.addView(TextView(context).apply {
                             text = mod.name
                             maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
                             textSize = 11.5f
                             setTypeface(null, Typeface.BOLD)
                             setTextColor(onBg)
-                            setPadding(px(8f), px(5f), px(8f), px(2f))
+                            setPadding(px(8f), px(6f), px(8f), px(2f))
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                         })
                         card.addView(TextView(context).apply {
                             text = "${mod.author} • ${mod.likes} ♥"
                             maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
                             textSize = 10f
-                            setTextColor(onBg)
-                            alpha = 0.68f
-                            setPadding(px(8f), 0, px(8f), px(4f))
+                            setTextColor(p.muted)
+                            setPadding(px(8f), 0, px(8f), px(7f))
                         })
                         wrap.addView(ring)
                         wrap.addView(card)

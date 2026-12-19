@@ -294,4 +294,44 @@ object ProfileManager {
     fun applyAvatar(context: Context, imageView: ImageView, cardView: MaterialCardView? = null) {
         applyAccountAvatar(context, getActiveAccount(context), imageView, cardView)
     }
+
+    // Preferências de Controle Switch 2 (Pro 2 / Joy-Con E / Joy-Con D + Dead Zones)
+    private const val KEY_CTRL_MODE = "ctrl_mode_idx"
+    private const val KEY_DEADZONE_L = "ctrl_deadzone_left"
+    private const val KEY_DEADZONE_R = "ctrl_deadzone_right"
+    private const val KEY_DEADZONE_TRIG = "ctrl_deadzone_trigger"
+
+    fun getControllerMode(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_CTRL_MODE, 0)
+
+    fun setControllerMode(context: Context, idx: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_CTRL_MODE, idx).apply()
+    }
+
+    fun getStickDeadZoneLeft(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_L, 12)
+
+    fun setStickDeadZoneLeft(context: Context, pct: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_L, pct.coerceIn(0, 45)).apply()
+    }
+
+    fun getStickDeadZoneRight(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_R, 12)
+
+    fun setStickDeadZoneRight(context: Context, pct: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_R, pct.coerceIn(0, 45)).apply()
+    }
+
+    fun getTriggerDeadZone(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_TRIG, 8)
+
+    fun setTriggerDeadZone(context: Context, pct: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_TRIG, pct.coerceIn(0, 45)).apply()
+    }
+
+    fun getFriendCode(context: Context): String {
+        val acc = getActiveAccount(context)
+        val hash = (acc.id.hashCode() and 0xFFFF)
+        return String.format("SKZ-%04d-%04d", 2026, hash % 10000)
+    }
 }

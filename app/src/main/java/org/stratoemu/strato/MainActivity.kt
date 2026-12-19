@@ -11,7 +11,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -25,6 +29,9 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -37,24 +44,43 @@ import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.stratoemu.strato.adapter.AllSoftwareCircleViewItem
 import org.stratoemu.strato.adapter.AppViewItem
 import org.stratoemu.strato.adapter.GenericAdapter
+import org.stratoemu.strato.adapter.GenericListItem
+import org.stratoemu.strato.adapter.ImportSlotViewItem
 import org.stratoemu.strato.adapter.LayoutType
 import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.data.AppItemTag
 import org.stratoemu.strato.databinding.MainActivityBinding
-import org.stratoemu.strato.input.ControllerActivity
 import org.stratoemu.strato.loader.AppEntry
 import org.stratoemu.strato.loader.LoaderResult
 import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.settings.EmulationSettings
-import org.stratoemu.strato.settings.SettingsActivity
 import org.stratoemu.strato.ui.ConsoleMenuOverlay
+import org.stratoemu.strato.ui.Switch2ControllerArtView
+import org.stratoemu.strato.ui.Switch2DockAnimator
+import org.stratoemu.strato.ui.Switch2GameOptionsOverlay
+import org.stratoemu.strato.ui.Switch2GroupsOverlay
+import org.stratoemu.strato.ui.Switch2ImportHubOverlay
+import org.stratoemu.strato.ui.Switch2UiKit
 import org.stratoemu.strato.utils.ConsoleSoundManager
+import org.stratoemu.strato.utils.ContentInstaller
 import org.stratoemu.strato.utils.GpuDriverHelper
 import org.stratoemu.strato.utils.ProfileManager
+import org.stratoemu.strato.utils.SaveManagementUtils
+import org.stratoemu.strato.utils.Switch2CaptureHelper
 import javax.inject.Inject
 
+/**
+ * Home nativa Nintendo Switch 2 para o Skyzu (org.stratoemu.strato).
+ * 100% Kotlin + ViewBinding + Canvas — zero WebView, zero Compose.
+ * Preserva Hilt, MainViewModel, ROMs, Keys, Firmware, Updates, DLCs, Mods, Saves, Drivers e EmulationActivity.
+ */
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
@@ -70,26 +96,34 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var appliedThemeIndex : Int = -1
     private var selectedGameIndex : Int = 0
     private var selectedGame : AppItem? = null
+    private var pendingContentGame : AppItem? = null
+    private var lastFocusedDockIndex : Int = -1
+    private var connectedControllerCount : Int = 0
 
     private enum class FocusZone { GAMES, DOCK, PROFILE }
     private var focusZone = FocusZone.GAMES
     private var focusedDockIndex = 0
 
     private var inputManager : InputManager? = null
-    private var lastStickMoveTime = 0L
 
+    // Ordem EXATA do main_activity.xml: 0..6
     private val dockLabels = listOf(
         "Controles",
-        "Tela & Gráficos",
+        "Tela e Gráficos",
         "Drivers GPU",
-        "Mods & Cheats",
-        "Pasta de ROMs",
-        "Atualizar Jogos",
+        "Traduções e Mods",
+        "Álbum",
+        "Importar",
         "Configurações"
     )
 
     private lateinit var dockSlots : List<FrameLayout>
     private lateinit var dockRings : List<View>
+    private lateinit var dockButtons : List<ImageButton>
+    private lateinit var ctrlLeds : List<View>
+
+    private lateinit var saveImportPicker : ActivityResultLauncher<Array<String>>
+    private lateinit var saveExportLauncher : ActivityResultLauncher<Intent>
 
     enum class SortingOrder {
         AlphabeticalAsc,
@@ -100,8 +134,14 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         override fun onReceive(context : Context?, intent : Intent?) {
             val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
             if (level >= 0 && scale > 0) {
-                binding.consoleBatteryText.text = "${(level * 100) / scale}%"
+                val pct = (level * 100) / scale
+                binding.consoleBatteryText.text = "$pct%"
+                binding.consoleBatteryPill.levelPercent = pct
+                binding.consoleBatteryPill.isCharging = charging
             }
         }
     }
@@ -120,6 +160,70 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
     }
 
+    private val wallpaperImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && ProfileManager.saveCustomWallpaper(this, uri)) {
+            binding.consoleWallpaperView.refreshFromPrefs()
+            Toast.makeText(this, "Papel de parede atualizado!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val prodKeysPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importKeyUri(uri, KeyReader.KeyType.Prod)
+    }
+
+    private val titleKeysPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importKeyUri(uri, KeyReader.KeyType.Title)
+    }
+
+    private val updateNspPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = pendingContentGame
+        val tid = game?.titleId.orEmpty()
+        if (uri != null && game != null && tid.isNotBlank()) {
+            Toast.makeText(this, "Instalando Update/DLC...", Toast.LENGTH_SHORT).show()
+            CoroutineScope(Dispatchers.IO).launch {
+                val res = try {
+                    ContentInstaller.installUpdate(this@MainActivity, tid, uri)
+                } catch (e : Exception) {
+                    ContentInstaller.InstallResult(false, 0, 0, "", e.localizedMessage ?: "Erro")
+                }
+                withContext(Dispatchers.Main) {
+                    if (res.success) {
+                        ConsoleSoundManager.playToggle(true)
+                        Toast.makeText(this@MainActivity, "Instalado: ${res.updates} update(s), ${res.dlc} DLC(s)", Toast.LENGTH_SHORT).show()
+                        loadRoms(false)
+                    } else {
+                        ConsoleSoundManager.playError()
+                        Toast.makeText(this@MainActivity, "Falha: ${res.error}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private val modZipPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = pendingContentGame
+        val tid = game?.titleId.orEmpty()
+        if (uri != null && game != null && tid.isNotBlank()) {
+            Toast.makeText(this, "Instalando Mod/Cheat...", Toast.LENGTH_SHORT).show()
+            CoroutineScope(Dispatchers.IO).launch {
+                val ok = try {
+                    ContentInstaller.installMod(this@MainActivity, tid, uri)
+                } catch (_ : Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        ConsoleSoundManager.playToggle(true)
+                        Toast.makeText(this@MainActivity, "Mod instalado em ${game.title}!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        ConsoleSoundManager.playError()
+                        Toast.makeText(this@MainActivity, "Falha ao instalar o .zip do mod", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
     private val settingsCallback = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (appliedThemeIndex != appSettings.appTheme) {
             recreate()
@@ -128,13 +232,33 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (appSettings.refreshRequired) loadRoms(false)
     }
 
+    private fun importKeyUri(uri : Uri, keyType : KeyReader.KeyType) {
+        val result = try {
+            KeyReader.import(this, uri, keyType)
+        } catch (_ : Exception) {
+            KeyReader.ImportResult.InvalidKeys
+        }
+        if (result == KeyReader.ImportResult.Success) {
+            ConsoleSoundManager.playToggle(true)
+            Toast.makeText(this, "${keyType.fileName} importada com sucesso!", Toast.LENGTH_SHORT).show()
+        } else {
+            ConsoleSoundManager.playError()
+            Toast.makeText(this, "Erro ao importar ${keyType.fileName}: $result", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun allGameItems() : List<AppItem> =
+        adapter.currentItems.mapNotNull { (it as? AppViewItem)?.item }
+
     private fun AppItem.toViewItem() = AppViewItem(
         layoutType = LayoutType.SwitchDock,
         item = this,
         onClick = ::selectStartGame,
         onLongClick = ::selectShowGameDialog,
         onSelected = ::selectConsoleItem,
-        isSelectedProvider = { candidate -> focusZone == FocusZone.GAMES && selectedGame?.key() == candidate.key() }
+        isSelectedProvider = { candidate ->
+            focusZone == FocusZone.GAMES && selectedGame?.key() == candidate.key()
+        }
     )
 
     override fun onCreate(savedInstanceState : Bundle?) {
@@ -147,14 +271,22 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         setContentView(binding.root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         applySystemFullscreen()
 
         PreferenceManager.setDefaultValues(this, R.xml.app_preferences, false)
         PreferenceManager.setDefaultValues(this, R.xml.emulation_preferences, false)
 
+        ConsoleSoundManager.init(this)
         inputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
+
+        saveImportPicker = SaveManagementUtils.registerDocumentPicker(this) {
+            ConsoleSoundManager.playToggle(true)
+            Toast.makeText(this, "Save importado com sucesso!", Toast.LENGTH_SHORT).show()
+        }
+        saveExportLauncher = SaveManagementUtils.registerStartForResultExportSave(this)
 
         dockSlots = listOf(
             binding.dockSlot0, binding.dockSlot1, binding.dockSlot2,
@@ -164,25 +296,59 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             binding.dockRing0, binding.dockRing1, binding.dockRing2,
             binding.dockRing3, binding.dockRing4, binding.dockRing5, binding.dockRing6
         )
+        dockButtons = listOf(
+            binding.dockBtnControllers, binding.dockBtnDisplay, binding.dockBtnDrivers,
+            binding.dockBtnMods, binding.dockBtnRefresh, binding.dockBtnFolder, binding.dockBtnSettings
+        )
+        ctrlLeds = listOf(
+            binding.ctrlLed0, binding.ctrlLed1, binding.ctrlLed2, binding.ctrlLed3
+        )
+
+        styleHintCaps()
+        binding.consoleWallpaperView.refreshFromPrefs()
 
         binding.consoleAppList.setHasFixedSize(true)
         binding.consoleAppList.itemAnimator = null
         binding.consoleAppList.adapter = adapter
-        binding.consoleAppList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.consoleAppList.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
 
         setupConsoleDock()
         refreshProfileUi()
-        updateControllerIndicator()
+        updateControllerIndicator(playChime = false)
+        updateWifiStatus()
         adaptToOrientation(resources.configuration.orientation)
 
         viewModel.stateData.observe(this, ::handleState)
-        supportFragmentManager.setFragmentResultListener("appDialogClosed", this) { _, _ -> loadRoms(false) }
+        supportFragmentManager.setFragmentResultListener("appDialogClosed", this) { _, _ ->
+            if (appSettings.searchLocation.isNotEmpty()) loadRoms(false)
+        }
 
         if (appSettings.searchLocation.isEmpty()) {
-            documentPicker.launch(null)
+            populateAdapter()
         } else {
             loadRoms(!appSettings.refreshRequired)
         }
+    }
+
+    private fun styleHintCaps() {
+        val p = Switch2UiKit.palette(this)
+        Switch2UiKit.styleCircleCap(binding.hintOptionsCap, p.text, p.bg)
+        Switch2UiKit.styleCircleCap(binding.hintStartCap, p.text, p.bg)
+        binding.hintOptionsText.setTextColor(p.text)
+        binding.hintStartText.setTextColor(p.text)
+    }
+
+    private fun updateWifiStatus() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val online = try {
+            val net = cm?.activeNetwork
+            val caps = cm?.getNetworkCapabilities(net)
+            caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_ : Exception) {
+            false
+        }
+        binding.consoleWifiIcon.connected = online
     }
 
     private fun applyOrientationPreference() {
@@ -196,7 +362,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun applySystemFullscreen() {
         val controller = WindowInsetsControllerCompat(window, binding.root)
         controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
     private fun applySelectedTheme(themeIndex : Int) {
@@ -221,20 +388,56 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         ProfileManager.applyAvatar(this, binding.consoleProfileAvatar, binding.consoleProfileCard)
     }
 
+    private fun openImportHub() {
+        Switch2ImportHubOverlay.show(
+            context = this,
+            gameCount = allGameItems().size,
+            callbacks = object : Switch2ImportHubOverlay.Callbacks {
+                override fun onPickGamesFolder() = documentPicker.launch(null)
+                override fun onPickProdKeys() = prodKeysPicker.launch(arrayOf("*/*"))
+                override fun onPickTitleKeys() = titleKeysPicker.launch(arrayOf("*/*"))
+                override fun onImportSaveZip() = SaveManagementUtils.importSave(saveImportPicker)
+                override fun onExportSavesZip() {
+                    val target = selectedGame
+                    if (target != null && SaveManagementUtils.saveFolderGameExists(target.titleId)) {
+                        SaveManagementUtils.exportSave(
+                            this@MainActivity,
+                            saveExportLauncher,
+                            target.titleId,
+                            target.title
+                        )
+                    } else {
+                        Toast.makeText(this@MainActivity, "Selecione um jogo com save para exportar", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    private fun openAllSoftwareGroups() {
+        Switch2GroupsOverlay.show(this, allGameItems()) { game ->
+            selectStartGame(game)
+        }
+    }
+
     private fun setupConsoleDock() {
         val actions = listOf<() -> Unit>(
             { ConsoleMenuOverlay.showControllersScreen(this) },
             { ConsoleMenuOverlay.showDisplayGraphicsScreen(this) { applyOrientationPreference() } },
             { ConsoleMenuOverlay.showDriversScreen(this) },
             { ConsoleMenuOverlay.showModsCheatsScreen(this, selectedGame) },
-            { documentPicker.launch(null) },
-            { loadRoms(false) },
-            { settingsCallback.launch(Intent(this, SettingsActivity::class.java)) }
-        )
-
-        val buttons = listOf(
-            binding.dockBtnControllers, binding.dockBtnDisplay, binding.dockBtnDrivers,
-            binding.dockBtnMods, binding.dockBtnFolder, binding.dockBtnRefresh, binding.dockBtnSettings
+            { ConsoleMenuOverlay.showAlbumScreen(this) },
+            { openImportHub() },
+            {
+                ConsoleMenuOverlay.showConsoleSettingsScreen(
+                    context = this,
+                    onThemeChanged = { recreate() },
+                    onWallpaperChanged = { binding.consoleWallpaperView.refreshFromPrefs() },
+                    onPickWallpaperGallery = { wallpaperImagePicker.launch("image/*") },
+                    onOrientationChanged = { applyOrientationPreference() },
+                    onOpenImportHub = { openImportHub() }
+                )
+            }
         )
 
         dockSlots.forEachIndexed { idx, slot ->
@@ -242,10 +445,16 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 focusZone = FocusZone.DOCK
                 updateDockHighlight(idx, animate = true)
                 ConsoleSoundManager.playSelect()
+                Switch2DockAnimator.animateExecuteBurst(dockButtons[idx], idx)
                 actions[idx].invoke()
             }
             slot.setOnClickListener { trigger() }
-            buttons[idx].setOnClickListener { trigger() }
+            dockButtons[idx].setOnClickListener { trigger() }
+        }
+
+        binding.consoleControllerStatus.setOnClickListener {
+            ConsoleSoundManager.playSelect()
+            ConsoleMenuOverlay.showControllersScreen(this)
         }
 
         binding.profileButton.setOnClickListener {
@@ -263,11 +472,9 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 selectShowGameDialog(it)
             }
         }
+
         binding.hintStart.setOnClickListener {
-            selectedGame?.let {
-                ConsoleSoundManager.playLaunch()
-                selectStartGame(it)
-            }
+            activateFocusedCarouselItem()
         }
 
         updateDockHighlight(0, animate = false)
@@ -275,52 +482,123 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun updateDockHighlight(index : Int, animate : Boolean) {
         focusedDockIndex = index.coerceIn(0, dockSlots.lastIndex)
-        binding.consoleDockLabel.text = if (focusZone == FocusZone.DOCK) dockLabels[focusedDockIndex] else ""
+        val inDock = focusZone == FocusZone.DOCK
+        binding.consoleDockLabel.text = if (inDock) dockLabels[focusedDockIndex] else ""
 
         dockSlots.forEachIndexed { i, slot ->
-            val active = (focusZone == FocusZone.DOCK && i == focusedDockIndex)
+            val active = (inDock && i == focusedDockIndex)
             dockRings[i].isVisible = active
-            val targetScale = if (active) 1.18f else 1.0f
+            val targetScale = if (active) 1.14f else 1.0f
             slot.animate().cancel()
             if (animate) {
-                slot.animate().scaleX(targetScale).scaleY(targetScale).setDuration(150).setInterpolator(OvershootInterpolator(1.6f)).start()
+                slot.animate().scaleX(targetScale).scaleY(targetScale)
+                    .setDuration(150L)
+                    .setInterpolator(OvershootInterpolator(1.5f))
+                    .start()
             } else {
                 slot.scaleX = targetScale
                 slot.scaleY = targetScale
             }
         }
+
+        if (inDock && animate && focusedDockIndex != lastFocusedDockIndex) {
+            lastFocusedDockIndex = focusedDockIndex
+            Switch2DockAnimator.animateFocusPass(dockButtons[focusedDockIndex], focusedDockIndex)
+        } else if (!inDock) {
+            lastFocusedDockIndex = -1
+        }
+    }
+
+    private fun selectCarouselPosition(pos : Int) {
+        val items = adapter.currentItems
+        if (items.isEmpty()) return
+        val clamped = pos.coerceIn(0, items.lastIndex)
+        val oldPos = selectedGameIndex
+        selectedGameIndex = clamped
+
+        val item = items[clamped]
+        selectedGame = (item as? AppViewItem)?.item
+        binding.consoleSelectedTitle.text = selectedGame?.title ?: when (item) {
+            is ImportSlotViewItem -> "Importar"
+            is AllSoftwareCircleViewItem -> "Todos os Softwares e Grupos"
+            else -> ""
+        }
+
+        if (oldPos in items.indices && oldPos != clamped) adapter.notifyItemChanged(oldPos)
+        adapter.notifyItemChanged(clamped)
+        binding.consoleAppList.smoothScrollToPosition(clamped)
+        updateHintLabels()
     }
 
     private fun selectConsoleItem(appItem : AppItem) {
-        val oldKey = selectedGame?.key()
-        selectedGame = appItem
-        binding.consoleSelectedTitle.text = appItem.title
-
         val items = adapter.currentItems
-        for (i in items.indices) {
-            val item = items[i] as? AppViewItem ?: continue
-            if (item.key() == appItem.key()) {
-                selectedGameIndex = i
-                adapter.notifyItemChanged(i)
-                binding.consoleAppList.smoothScrollToPosition(i)
-            } else if (item.key() == oldKey) {
-                adapter.notifyItemChanged(i)
+        val idx = items.indexOfFirst { it is AppViewItem && it.item.key() == appItem.key() }
+        if (idx >= 0) {
+            selectCarouselPosition(idx)
+        }
+    }
+
+    private fun updateHintLabels() {
+        val item = adapter.currentItems.getOrNull(selectedGameIndex)
+        when {
+            focusZone == FocusZone.DOCK -> {
+                binding.hintOptions.isVisible = false
+                binding.hintStartText.text = "Abrir"
+            }
+            focusZone == FocusZone.PROFILE -> {
+                binding.hintOptions.isVisible = false
+                binding.hintStartText.text = "Perfil"
+            }
+            item is ImportSlotViewItem -> {
+                binding.hintOptions.isVisible = false
+                binding.hintStartText.text = "Importar"
+            }
+            item is AllSoftwareCircleViewItem -> {
+                binding.hintOptions.isVisible = false
+                binding.hintStartText.text = "Abrir"
+            }
+            else -> {
+                binding.hintOptions.isVisible = selectedGame != null &&
+                    resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT
+                binding.hintStartText.text = "Iniciar"
             }
         }
     }
 
+    private fun activateFocusedCarouselItem() {
+        val item = adapter.currentItems.getOrNull(selectedGameIndex)
+        when (item) {
+            is AppViewItem -> {
+                ConsoleSoundManager.playLaunch()
+                selectStartGame(item.item)
+            }
+            is ImportSlotViewItem -> {
+                ConsoleSoundManager.playSelect()
+                openImportHub()
+            }
+            is AllSoftwareCircleViewItem -> {
+                ConsoleSoundManager.playSelect()
+                openAllSoftwareGroups()
+            }
+            else -> openImportHub()
+        }
+    }
 
     private fun refreshFocusVisuals() {
-        val strokePx = (2.5f * resources.displayMetrics.density).toInt()
         val isProfile = focusZone == FocusZone.PROFILE
-        binding.consoleProfileCard.strokeWidth = if (isProfile) strokePx else 0
-        binding.consoleProfileCard.animate().scaleX(if (isProfile) 1.12f else 1.0f).scaleY(if (isProfile) 1.12f else 1.0f).setDuration(130).start()
+        binding.consoleProfileRing.isVisible = isProfile
+        binding.consoleProfileName.isVisible = isProfile
+        binding.consoleProfileCard.animate()
+            .scaleX(if (isProfile) 1.08f else 1.0f)
+            .scaleY(if (isProfile) 1.08f else 1.0f)
+            .setDuration(130L)
+            .start()
         updateDockHighlight(focusedDockIndex, animate = true)
         if (selectedGameIndex in adapter.currentItems.indices) {
             adapter.notifyItemChanged(selectedGameIndex)
         }
+        updateHintLabels()
     }
-
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var heldKeyCode : Int = 0
@@ -352,7 +630,10 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     override fun onGenericMotionEvent(event : MotionEvent?) : Boolean {
-        if (event != null && (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && event.action == MotionEvent.ACTION_MOVE) {
+        if (event != null &&
+            (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK &&
+            event.action == MotionEvent.ACTION_MOVE
+        ) {
             val axisX = event.getAxisValue(MotionEvent.AXIS_X)
             val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
             val axisY = event.getAxisValue(MotionEvent.AXIS_Y)
@@ -378,15 +659,15 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 if (focusZone == FocusZone.DOCK) {
                     val next = (focusedDockIndex - 1).coerceAtLeast(0)
                     if (next != focusedDockIndex) {
-                        ConsoleSoundManager.playMove()
+                        ConsoleSoundManager.playDockTick(next, dockSlots.size)
                         updateDockHighlight(next, animate = true)
                     }
                     return true
                 } else if (focusZone == FocusZone.GAMES && adapter.currentItems.isNotEmpty()) {
                     val next = (selectedGameIndex - 1).coerceAtLeast(0)
                     if (next != selectedGameIndex) {
-                        ConsoleSoundManager.playMove()
-                        (adapter.currentItems[next] as? AppViewItem)?.let { selectConsoleItem(it.item) }
+                        ConsoleSoundManager.playMove(pan = -0.25f)
+                        selectCarouselPosition(next)
                     }
                     return true
                 }
@@ -395,15 +676,15 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 if (focusZone == FocusZone.DOCK) {
                     val next = (focusedDockIndex + 1).coerceAtMost(dockSlots.lastIndex)
                     if (next != focusedDockIndex) {
-                        ConsoleSoundManager.playMove()
+                        ConsoleSoundManager.playDockTick(next, dockSlots.size)
                         updateDockHighlight(next, animate = true)
                     }
                     return true
                 } else if (focusZone == FocusZone.GAMES && adapter.currentItems.isNotEmpty()) {
                     val next = (selectedGameIndex + 1).coerceAtMost(adapter.currentItems.lastIndex)
                     if (next != selectedGameIndex) {
-                        ConsoleSoundManager.playMove()
-                        (adapter.currentItems[next] as? AppViewItem)?.let { selectConsoleItem(it.item) }
+                        ConsoleSoundManager.playMove(pan = 0.25f)
+                        selectCarouselPosition(next)
                     }
                     return true
                 }
@@ -440,10 +721,15 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     override fun onKeyDown(keyCode : Int, event : KeyEvent?) : Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+        ) {
             return handleDirectionKey(keyCode)
         }
         when (keyCode) {
+            KeyEvent.KEYCODE_F12, KeyEvent.KEYCODE_SYSRQ, KeyEvent.KEYCODE_BUTTON_MODE -> {
+                Switch2CaptureHelper.captureActivity(this, "Skyzu_Home")
+                return true
+            }
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 when (focusZone) {
                     FocusZone.DOCK -> {
@@ -455,11 +741,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                         return true
                     }
                     FocusZone.GAMES -> {
-                        selectedGame?.let {
-                            ConsoleSoundManager.playLaunch()
-                            selectStartGame(it)
-                            return true
-                        }
+                        activateFocusedCarouselItem()
+                        return true
                     }
                 }
             }
@@ -489,10 +772,14 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun adaptToOrientation(orientation : Int) {
         val isPortrait = orientation == Configuration.ORIENTATION_PORTRAIT
-        binding.consoleControllerLabel.isVisible = !isPortrait
-        binding.hintOptions.isVisible = !isPortrait
-        val padH = ((if (isPortrait) 16 else 36) * resources.displayMetrics.density).toInt()
-        binding.consoleAppList.setPadding(padH, binding.consoleAppList.paddingTop, padH, binding.consoleAppList.paddingBottom)
+        val padH = ((if (isPortrait) 16 else 28) * resources.displayMetrics.density).toInt()
+        binding.consoleAppList.setPadding(
+            padH,
+            binding.consoleAppList.paddingTop,
+            padH,
+            binding.consoleAppList.paddingBottom
+        )
+        updateHintLabels()
     }
 
     override fun onConfigurationChanged(newConfig : Configuration) {
@@ -501,10 +788,11 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         applySystemFullscreen()
     }
 
-    private fun updateControllerIndicator() {
+    private fun updateControllerIndicator(playChime : Boolean = false) {
         val ids = InputDevice.getDeviceIds()
         var label = "Portátil"
-        var iconRes = R.drawable.ic_controller_handheld
+        var miniMode = Switch2ControllerArtView.Mode.MINI_PRO
+        var activeCount = 0
 
         for (id in ids) {
             val dev = InputDevice.getDevice(id) ?: continue
@@ -512,44 +800,75 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
             if (!isGamepad) continue
 
+            activeCount++
             val name = dev.name.lowercase()
-            when {
-                name.contains("joy-con (l)") || name.contains("left joy-con") -> {
-                    label = "Joy-Con (E)"
-                    iconRes = R.drawable.ic_controller_joycon_l
-                    break
-                }
-                name.contains("joy-con (r)") || name.contains("right joy-con") -> {
-                    label = "Joy-Con (D)"
-                    iconRes = R.drawable.ic_controller_joycon_r
-                    break
-                }
-                name.contains("pro controller") || name.contains("xbox") || name.contains("dualsense") || name.contains("gamepad") -> {
-                    label = "Pro Controle"
-                    iconRes = R.drawable.ic_controller_pro
-                    break
-                }
-                else -> {
-                    label = dev.name.take(14)
-                    iconRes = R.drawable.ic_controller_pro
+            if (activeCount == 1) {
+                when {
+                    name.contains("joy-con (l)") || name.contains("left joy-con") -> {
+                        label = "Joy-Con (E)"
+                        miniMode = Switch2ControllerArtView.Mode.MINI_L
+                    }
+                    name.contains("joy-con (r)") || name.contains("right joy-con") -> {
+                        label = "Joy-Con (D)"
+                        miniMode = Switch2ControllerArtView.Mode.MINI_R
+                    }
+                    else -> {
+                        label = "Pro Controle 2"
+                        miniMode = Switch2ControllerArtView.Mode.MINI_PRO
+                    }
                 }
             }
         }
+
+        if (playChime) {
+            if (activeCount > connectedControllerCount) ConsoleSoundManager.playControllerConnect()
+            else if (activeCount < connectedControllerCount) ConsoleSoundManager.playControllerDisconnect()
+        }
+        connectedControllerCount = activeCount
+
         binding.consoleControllerLabel.text = label
-        binding.consoleControllerIcon.setImageResource(iconRes)
-    }
+        binding.consoleControllerMini.mode = miniMode
 
-    override fun onInputDeviceAdded(deviceId : Int) = updateControllerIndicator()
-    override fun onInputDeviceRemoved(deviceId : Int) = updateControllerIndicator()
-    override fun onInputDeviceChanged(deviceId : Int) = updateControllerIndicator()
-
-    private fun getAppItems() = mutableListOf<AppViewItem>().apply {
-        appEntries?.let { entries ->
-            sortGameList(entries.toList()).forEach { entry ->
-                add(AppItem(entry).toViewItem())
+        val litCount = activeCount.coerceIn(1, 4)
+        val radiusPx = 2f * resources.displayMetrics.density
+        ctrlLeds.forEachIndexed { i, led ->
+            val on = i < litCount
+            led.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (on) Color.parseColor("#22C55E") else Color.argb(95, 130, 136, 148))
+                cornerRadius = radiusPx
             }
         }
     }
+
+    override fun onInputDeviceAdded(deviceId : Int) = updateControllerIndicator(playChime = true)
+    override fun onInputDeviceRemoved(deviceId : Int) = updateControllerIndicator(playChime = true)
+    override fun onInputDeviceChanged(deviceId : Int) = updateControllerIndicator(playChime = false)
+
+    private fun getCarouselItems() : MutableList<GenericListItem<*>> =
+        mutableListOf<GenericListItem<*>>().apply {
+            appEntries?.let { entries ->
+                sortGameList(entries.toList()).forEach { entry ->
+                    add(AppItem(entry).toViewItem())
+                }
+            }
+            val importIdx = size
+            add(
+                ImportSlotViewItem(
+                    isSelectedProvider = { focusZone == FocusZone.GAMES && selectedGameIndex == importIdx },
+                    onClick = ::openImportHub,
+                    onSelected = { selectCarouselPosition(importIdx) }
+                )
+            )
+            val allSwIdx = size
+            add(
+                AllSoftwareCircleViewItem(
+                    isSelectedProvider = { focusZone == FocusZone.GAMES && selectedGameIndex == allSwIdx },
+                    onClick = ::openAllSoftwareGroups,
+                    onSelected = { selectCarouselPosition(allSwIdx) }
+                )
+            )
+        }
 
     private fun sortGameList(gameList : List<AppEntry>) : List<AppEntry> {
         val sortedApps : MutableList<AppEntry> = mutableListOf()
@@ -573,39 +892,91 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             appEntries = state.items
             populateAdapter()
         }
-        is MainState.Error -> Snackbar.make(findViewById(android.R.id.content), getString(R.string.error) + ": ${state.ex.localizedMessage}", Snackbar.LENGTH_SHORT).show()
+        is MainState.Error -> Snackbar.make(
+            findViewById(android.R.id.content),
+            getString(R.string.error) + ": ${state.ex.localizedMessage}",
+            Snackbar.LENGTH_SHORT
+        ).show()
     }
 
     private fun selectStartGame(appItem : AppItem) {
         if (appSettings.selectAction) {
-            AppDialog.newInstance(appItem).show(supportFragmentManager, "game")
+            selectShowGameDialog(appItem)
         } else if (appItem.loaderResult == LoaderResult.Success) {
-            startActivity(Intent(this, EmulationActivity::class.java).apply {
-                putExtra(AppItemTag, appItem)
-                putExtra(EmulationActivity.ReturnToMainTag, true)
-            })
+            binding.consoleLaunchOverlay.playLaunch(appItem.title, appItem.bitmapIcon) {
+                startActivity(Intent(this, EmulationActivity::class.java).apply {
+                    putExtra(AppItemTag, appItem)
+                    putExtra(EmulationActivity.ReturnToMainTag, true)
+                })
+                @Suppress("DEPRECATION")
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
         }
     }
 
     private fun selectShowGameDialog(appItem : AppItem) {
-        AppDialog.newInstance(appItem).show(supportFragmentManager, "game")
+        Switch2GameOptionsOverlay.show(
+            context = this,
+            game = appItem,
+            callbacks = object : Switch2GameOptionsOverlay.Callbacks {
+                override fun onLaunchGame(game : AppItem) = selectStartGame(game)
+                override fun onPickUpdateNsp(game : AppItem) {
+                    pendingContentGame = game
+                    updateNspPicker.launch(arrayOf("*/*"))
+                }
+                override fun onPickModZip(game : AppItem) {
+                    pendingContentGame = game
+                    modZipPicker.launch(arrayOf("application/zip", "*/*"))
+                }
+                override fun onImportSave(game : AppItem) {
+                    SaveManagementUtils.importSave(saveImportPicker)
+                }
+                override fun onExportSave(game : AppItem) {
+                    SaveManagementUtils.exportSave(
+                        this@MainActivity,
+                        saveExportLauncher,
+                        game.titleId,
+                        game.title
+                    )
+                }
+                override fun onOpenCnxTranslations(game : AppItem) {
+                    ConsoleMenuOverlay.showCnxTranslationsForGame(this@MainActivity, game)
+                }
+                override fun onDataChanged() {
+                    if (appSettings.searchLocation.isNotEmpty()) loadRoms(false)
+                }
+            }
+        )
     }
 
     private fun loadRoms(loadFromFile : Boolean) {
-        viewModel.loadRoms(this, loadFromFile, Uri.parse(appSettings.searchLocation), EmulationSettings.global.systemLanguage)
+        if (appSettings.searchLocation.isEmpty()) {
+            populateAdapter()
+            return
+        }
+        viewModel.loadRoms(
+            this,
+            loadFromFile,
+            Uri.parse(appSettings.searchLocation),
+            EmulationSettings.global.systemLanguage
+        )
         appSettings.refreshRequired = false
     }
 
     private fun populateAdapter() {
-        val items = getAppItems()
-        val isEmpty = items.isEmpty()
-        binding.consoleEmptyText.isVisible = isEmpty
-        if (isEmpty) binding.consoleEmptyText.text = getString(R.string.no_rom)
+        val items = getCarouselItems()
+        binding.consoleEmptyText.isVisible = false
         adapter.setItems(items)
 
-        if (!isEmpty) {
-            val first = selectedGame ?: items.first().item
-            selectConsoleItem(first)
+        val preferredPos = selectedGame?.let { sel ->
+            items.indexOfFirst { it is AppViewItem && it.item.key() == sel.key() }
+        }?.takeIf { it >= 0 } ?: 0
+
+        selectedGameIndex = preferredPos.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        selectedGame = (items.getOrNull(selectedGameIndex) as? AppViewItem)?.item
+        updateHintLabels()
+        binding.consoleAppList.post {
+            if (items.isNotEmpty()) adapter.notifyItemChanged(selectedGameIndex)
         }
     }
 
@@ -613,11 +984,13 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         super.onStart()
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         inputManager?.registerInputDeviceListener(this, null)
-        updateControllerIndicator()
+        updateControllerIndicator(playChime = false)
+        updateWifiStatus()
     }
 
     override fun onStop() {
         super.onStop()
+        stopHoldRepeat()
         unregisterReceiver(batteryReceiver)
         inputManager?.unregisterInputDeviceListener(this)
     }
@@ -633,12 +1006,19 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         applySystemFullscreen()
         applyOrientationPreference()
         refreshProfileUi()
+        binding.consoleWallpaperView.refreshFromPrefs()
+        updateWifiStatus()
 
         if (appliedThemeIndex != appSettings.appTheme) {
             recreate()
             return
         }
 
-        viewModel.checkRomHash(Uri.parse(appSettings.searchLocation), EmulationSettings.global.systemLanguage)
+        if (appSettings.searchLocation.isNotEmpty()) {
+            viewModel.checkRomHash(
+                Uri.parse(appSettings.searchLocation),
+                EmulationSettings.global.systemLanguage
+            )
+        }
     }
 }

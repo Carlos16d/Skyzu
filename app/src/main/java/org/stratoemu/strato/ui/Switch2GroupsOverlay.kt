@@ -60,11 +60,12 @@ object Switch2GroupsOverlay {
     private fun showGroupsList(context: Context, allGames: List<AppItem>, onLaunchGame: (AppItem) -> Unit) {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
-        val bg = resolveColor(context, android.R.attr.colorBackground, Color.parseColor("#2B2D33"))
-        val surface = resolveColor(context, com.google.android.material.R.attr.colorSurface, Color.parseColor("#3A3D47"))
-        val onBg = resolveColor(context, com.google.android.material.R.attr.colorOnBackground, Color.WHITE)
-        val accent = resolveColor(context, com.google.android.material.R.attr.colorPrimary, Color.parseColor("#47C4FF"))
-        val divider = Color.argb(38, Color.red(onBg), Color.green(onBg), Color.blue(onBg))
+        val p = Switch2UiKit.palette(context)
+        val bg = p.bg
+        val surface = p.surface
+        val onBg = p.text
+        val accent = p.accent
+        val divider = p.divider
 
         val groups = GroupManager.getGroups(context)
         val dialog = createFullscreenDialog(context)
@@ -112,12 +113,18 @@ object Switch2GroupsOverlay {
             setBackgroundColor(divider)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f))
         })
-        root.addView(TextView(context).apply {
-            text = "A: Criar / Abrir grupo • X: Excluir grupo • B: Voltar"
-            textSize = 11.5f
-            setTextColor(onBg)
-            alpha = 0.72f
+        root.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(6f), 0, 0)
+            addView(TextView(context).apply {
+                text = "D-Pad: Navegar"
+                textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.muted)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Switch2UiKit.makeHintItem(context, "X", "Excluir"))
+            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss() })
+            addView(Switch2UiKit.makeHintItem(context, "A", "Abrir"))
         })
 
         val rings = mutableListOf<Switch2FocusRingView>()
@@ -266,12 +273,13 @@ object Switch2GroupsOverlay {
     ) {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
-        val bg = resolveColor(context, android.R.attr.colorBackground, Color.parseColor("#2B2D33"))
-        val surface = resolveColor(context, com.google.android.material.R.attr.colorSurface, Color.parseColor("#3A3D47"))
-        val surface2 = resolveColor(context, com.google.android.material.R.attr.colorSurfaceVariant, Color.parseColor("#4D515E"))
-        val onBg = resolveColor(context, com.google.android.material.R.attr.colorOnBackground, Color.WHITE)
-        val accent = resolveColor(context, com.google.android.material.R.attr.colorPrimary, Color.parseColor("#47C4FF"))
-        val divider = Color.argb(38, Color.red(onBg), Color.green(onBg), Color.blue(onBg))
+        val p = Switch2UiKit.palette(context)
+        val bg = p.bg
+        val surface = p.surface
+        val surface2 = p.surface2
+        val onBg = p.text
+        val accent = p.accent
+        val divider = p.divider
 
         val selectedKeys = initialKeys.toMutableSet()
         var query = ""
@@ -396,12 +404,19 @@ object Switch2GroupsOverlay {
             setBackgroundColor(divider)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f)).apply { topMargin = px(6f) }
         })
-        root.addView(TextView(context).apply {
-            text = "A: Marcar Jogo • Y: Buscar • +: Avançar • B: Voltar"
-            textSize = 11.5f
-            setTextColor(onBg)
-            alpha = 0.72f
-            setPadding(0, px(5f), 0, 0)
+        root.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(6f), 0, 0)
+            addView(TextView(context).apply {
+                text = "D-Pad: Grade / Barra"
+                textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.muted)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Switch2UiKit.makeHintItem(context, "Y", "Buscar"))
+            addView(Switch2UiKit.makeHintItem(context, "+", "Avançar"))
+            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss(); onDone() })
+            addView(Switch2UiKit.makeHintItem(context, "A", "Marcar"))
         })
 
         var filtered = allGames
@@ -604,10 +619,11 @@ object Switch2GroupsOverlay {
         val groupGames = allGames.filter { group.gameKeys.contains(it.key()) }
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
-        val bg = resolveColor(context, android.R.attr.colorBackground, Color.parseColor("#2B2D33"))
-        val surface = resolveColor(context, com.google.android.material.R.attr.colorSurface, Color.parseColor("#3A3D47"))
-        val onBg = resolveColor(context, com.google.android.material.R.attr.colorOnBackground, Color.WHITE)
-        val accent = resolveColor(context, com.google.android.material.R.attr.colorPrimary, Color.parseColor("#47C4FF"))
+        val p = Switch2UiKit.palette(context)
+        val bg = p.bg
+        val surface = p.surface
+        val onBg = p.text
+        val accent = p.accent
 
         val dialog = createFullscreenDialog(context)
         val root = LinearLayout(context).apply {
@@ -627,12 +643,20 @@ object Switch2GroupsOverlay {
         val grid = GridLayout(context).apply { columnCount = 5; clipChildren = false; clipToPadding = false }
         scroll.addView(grid)
         root.addView(scroll)
-        root.addView(TextView(context).apply {
-            text = "A: Iniciar • Y: Editar jogos • R: Renomear • X: Excluir grupo • B: Voltar"
-            textSize = 11.5f
-            setTextColor(onBg)
-            alpha = 0.72f
+        root.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(6f), 0, 0)
+            addView(TextView(context).apply {
+                text = "D-Pad: Navegar"
+                textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.muted)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Switch2UiKit.makeHintItem(context, "Y", "Editar"))
+            addView(Switch2UiKit.makeHintItem(context, "R", "Renomear"))
+            addView(Switch2UiKit.makeHintItem(context, "X", "Excluir"))
+            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss(); showGroupsList(context, allGames, onLaunchGame) })
+            addView(Switch2UiKit.makeHintItem(context, "A", "Iniciar"))
         })
 
         val rings = mutableListOf<Switch2FocusRingView>()

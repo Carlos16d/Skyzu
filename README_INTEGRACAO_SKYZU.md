@@ -1,49 +1,37 @@
-# Integração Nativa Android v2 — Skyzu (`Carlos16d/Skyzu`)
+# Skyzu — Interface Nativa Nintendo Switch 2 (v3 — 100% Android Nativo)
 
-Este pacote contém a interface nativa completa **Kotlin + XML** inspirada no **Nintendo Switch 2**, adaptada 1:1 para o pacote real **`org.stratoemu.strato`** de `https://github.com/Carlos16d/Skyzu`, **preservando todas as assinaturas originais e sem quebrar o núcleo C++ do emulador**.
-
-> **Nota honesta:** Este ambiente não possui Android SDK / NDK / Gradle instalados (nem permissão para fazer push no seu GitHub), então os arquivos foram validados estruturalmente (XML bem formado + balanceamento de chaves/parênteses e conferência das assinaturas reais de `MainActivity.kt`, `AppItem.kt`, `AppSettings.kt`, `EmulationSettings.kt` e `EmulationActivity.kt`), prontos para compilar diretamente no **Android Studio**.
-
-## Arquivos incluídos (v2 — Completo)
-
-### Kotlin (`app/src/main/java/org/stratoemu/strato/...`)
-1. `ui/Switch2FocusRingView.kt` — Anel luminoso animado Switch 2 (`#45E4FF → #0099FF → #006BFF → #2CD9FF → #B4F5FF`, `SweepGradient` rotativo, borda branca interna e aura pulsante para cards, linhas e círculos).
-2. `ui/Switch2StatusIcons.kt` — `BatteryPillView` estilo iOS (porcentagem dentro da cápsula + verde carregando) e `WifiBarsView` espesso arredondado.
-3. `ui/Switch2WallpaperView.kt` — Papel de parede nativo com presets (`none`/`waves`/`aurora`/`neon`/`grid`), imagem da galeria e modo **Fundo Dinâmico** animado.
-4. `ui/ConsoleKeyboardDialog.kt` — Teclado translúcido estilo Switch 2 com Caps Lock persistente, cursor movível (`◀`/`▶`, `L`/`R`), `X` apaga, `Y` espaço, `Start` confirma, `B` cancela.
-5. `ui/Switch2GameBananaOverlay.kt` — Navegador GameBanana completo com thumbnails reais, filtros por jogo (`L`/`R`), busca pelo teclado Switch 2 (`Y`), galeria de fotos (`◀`/`▶`) e **download direto no console** (`_aFiles` via `/apiv11/Mod/{id}/ProfilePage`).
-6. `ui/Switch2GroupsOverlay.kt` — **Todos os Softwares & Grupos** com tela dividida **Selecionar Softwares para Adicionar** (cabeçalho fixo, grade 5 colunas com checkmarks, sidebar direita com `Buscar (Y)`, `Selecionados X / 200`, `+ Avançar`).
-7. `ui/ConsoleMenuOverlay.kt` — Overlays fullscreen com navegação 100% por controle:
-   - `showProfileScreen`: **Multi-conta** (criar/trocar/excluir), **171 avatares** reais de `assets/avatars/`, **12 cores** Switch 2, renomear no teclado Switch 2 e foto da galeria.
-   - `showConsoleSettingsScreen`: **2 níveis Sidebar ↔ Conteúdo** (`Temas`: BRANCO=`0`, CINZA=`1`, PRETO=`2`, presets de papel de parede, Fundo Dinâmico, imagem da galeria; `Tela e Gráficos` `◀/▶`; `Áudio` com slider de volume + toggle; `Console`).
-   - `showControllersScreen`: toggles + perfis separados (**Pro Controle**, **Joy-Con (E)**, **Joy-Con (D)**) + atalhos para `ControllerActivity` e `OnScreenEditActivity`.
-   - `showDisplayGraphicsScreen`: ajuste bidirecional `◀/▶` de todas as opções de `EmulationSettings.global`.
-   - `showDriversScreen`: Turnip, Purple Turnip, Adreno 8xx e PanVK direto do GitHub.
-   - `showModsCheatsScreen`: abre `Switch2GameBananaOverlay` + **Traduções PT-BR (CNX)** com download direto no console.
-   - `showAllSoftwareScreen`: abre `Switch2GroupsOverlay`.
-   - `showAlbumScreen`: grade + **visualizador fullscreen** (`◀/▶`, `Y` compartilhar via `FileProvider` com fallback seguro, `X` excluir, `B` voltar).
-8. `utils/ProfileManager.kt` — Persistência multi-conta, 12 cores, 171 avatares, foto da galeria e papel de parede (preservando 100% das chamadas originais).
-9. `utils/GroupManager.kt` — Persistência JSON local dos Grupos de Jogos.
-10. `utils/ConsoleSoundManager.kt` — SFX estéreo harmônico Switch 2 com volume ajustável (`0..100%`), `playMove`, `playDockTick`, `playSelect`, `playBack`, `playLaunch`, `playToggle`, `playControllerConnect`, `playControllerDisconnect`, `playShutter`, `playError`.
-11. `utils/Switch2CaptureHelper.kt` — Captura nativa via `PixelCopy` para HOME e `EmulationActivity` (`SurfaceView` Vulkan), salvando PNG em `skyzu_album/`.
-12. `adapter/AppViewItem.kt` — Aciona `Switch2FocusRingView` animado e escala suave nas capas.
-
-### Recursos XML (`app/src/main/res/...`)
-13. `layout/main_activity.xml` — Mantém 100% dos IDs de `MainActivityBinding`, com `console_wallpaper_view`, `console_battery_pill`, `console_wifi_icon`, `console_profile_ring`, dock sem sombra e **sem botão virtual Captura**.
-14. `layout/app_item_switch_dock.xml` — IDs exatos de `AppItemSwitchDockBinding` + `Switch2FocusRingView`.
-15. `drawable/bg_switch2_dock_pill.xml` — Pílula limpa sem sombra pesada.
-16. `values/colors.xml` — Paletas dos temas **BRANCO**, **CINZA** e **PRETO**.
-17. `xml/skyzu_file_paths.xml` — Caminhos seguros do `FileProvider` para compartilhar capturas do Álbum.
+Este pacote contém **apenas Kotlin + XML + VectorDrawable + Canvas nativos** (zero WebView, zero Compose) feitos sob medida para o repositório **`Carlos16d/Skyzu` (`org.stratoemu.strato`)**, mantendo intactos o core C++, JNI (`FirmwareImportPreference`), `MainViewModel`, `EmulationActivity` e todas as funções reais do emulador.
 
 ---
 
-## Passos para aplicar no `Carlos16d/Skyzu`
+## O que foi incluído / corrigido nesta v3
 
-### 1. Extrair o ZIP
-Extraia o conteúdo de `skyzu-android-native.zip` diretamente na raiz do repositório `Carlos16d/Skyzu` (substituindo apenas os arquivos de interface listados acima).
+1. **`MainActivity.kt` pronto (drop-in)** — substitui o antigo `MainActivity.kt` mantendo Hilt (`@AndroidEntryPoint`), `AppSettings`, `MainViewModel`, `BatteryReceiver`, `InputDeviceListener` e todos os launchers reais (`documentPicker`, `profileImagePicker`, `wallpaperImagePicker`, `prodKeysPicker`, `titleKeysPicker`, `updateNspPicker`, `modZipPicker`, `saveImportPicker`, `saveExportLauncher`).
+2. **Ícones vetoriais Switch 2 (`res/drawable/ic_dock_*.xml`)** — substitui os ícones antigos (Joy-Con vermelho/azul, banana amarela, seta roxa) pelos 7 vetores limpos e fiéis:
+   - `0` Controles (ciano monocromático)
+   - `1` Tela e Gráficos (azul)
+   - `2` Drivers GPU (verde)
+   - `3` Traduções e Mods (âmbar)
+   - `4` Álbum (azul)
+   - `5` Importar (laranja)
+   - `6` Configurações (ardósia)
+3. **Carrossel Switch 2 completo** — capas quadradas 174dp sem sombra pesada, título flutuando limpo acima do card focado (sem sobrepor o avatar!), card cinza **`Importar`** e botão circular **`Todos os Softwares e Grupos`** (4 quadrados).
+4. **Menu de Controles em Canvas (`Switch2ControllerArtView`)** — arte fiel do **Pro Controle 2**, **Joy-Con 2 (E)** e **Joy-Con 2 (D)**, com abas `L/R`, layout de botões, `Switch2ToggleView` e sliders de **Zona Morta (Analógico E/D e Gatilhos)**.
+5. **Opções, Mods e Traduções (`Switch2GameOptionsOverlay`)** — substitui o antigo bottom sheet `AppDialog` com **Updates/DLCs (`ContentInstaller`)**, **Mods/Cheats (`ContentInstaller`)**, **Saves (`SaveManagementUtils`)**, **GameBanana**, **Traduções PT-BR (CNX)** e **Configurações deste Jogo**.
+6. **Central `Importar, Exportar e Compartilhar` (`Switch2ImportHubOverlay`)** — abas `Jogos | Keys | Firmware | Saves` (`L/R`) com importação real de `prod.keys`/`title.keys` (`KeyReader`), ROMs, saves e acesso seguro ao instalador nativo JNI de Firmware.
+7. **Perfil de `<NOME>` com sidebar** (`Perfil | Convites | Amigos | Editar Perfil`), 171 avatares, 12 cores, foto da galeria e troca/criação de contas.
+8. **Tela e Gráficos (`< valor >`) + Configurações 2 níveis** (BRANCO / CINZA / PRETO, papel de parede dinâmico/galeria, áudio, idioma).
+9. **Teclado virtual Switch 2 4x12** (`ConsoleKeyboardDialog`) com setas de cursor `◀ ▶`, Caps Lock fixo e badges circulares pretos.
+10. **GameBanana e Grupos corrigidos** — cards com altura aumentada (`158dp`) para não cortar texto no anel ciano, rodapés com cápsulas circulares pretas `Ⓐ`/`Ⓑ`/`Ⓧ`/`Ⓨ`/`⊕`/`L/R` e abertura radial no Álbum.
+11. **Transição ao iniciar jogo (`Switch2LaunchTransitionView`)** + animações únicas de foco/clique em cada ícone do dock (`Switch2DockAnimator`).
+12. **Indicador 4 LEDs + mini controle no canto inferior esquerdo** e sons de conectar/desconectar controle.
 
-### 2. Adicionar o `FileProvider` no `app/src/main/AndroidManifest.xml`
-Logo abaixo do `<provider android:name=".provider.DocumentsProvider" ... />` existente:
+---
+
+## Como aplicar no seu repositório Skyzu
+
+1. Extraia o conteúdo deste ZIP **direto na raiz do projeto `Skyzu/`** (mesclando a pasta `app/` e substituindo os arquivos correspondentes).
+2. **(Opcional, para compartilhar capturas e `prod.keys` em outros apps)** — adicione dentro de `<application>` no `app/src/main/AndroidManifest.xml`:
 ```xml
 <provider
     android:name="androidx.core.content.FileProvider"
@@ -55,102 +43,13 @@ Logo abaixo do `<provider android:name=".provider.DocumentsProvider" ... />` exi
         android:resource="@xml/skyzu_file_paths" />
 </provider>
 ```
-*(Mesmo que esqueça este passo, `ConsoleMenuOverlay.showAlbumScreen` tem fallback `try/catch` e não fecha o app.)*
-
-### 3. Ajustes no `MainActivity.kt`
-
-Adicionar o launcher para escolher papel de parede da galeria (perto do `profileImagePicker`):
+3. **(Opcional, para captura de tela dentro do jogo)** — no `onKeyDown` de `EmulationActivity.kt`:
 ```kotlin
-private val wallpaperImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-    if (uri != null && ProfileManager.saveCustomWallpaper(this, uri)) {
-        binding.consoleWallpaperView.refreshFromPrefs()
-        ConsoleSoundManager.playSelect()
-    }
-}
-```
-
-No `onCreate`:
-```kotlin
-ConsoleSoundManager.init(this)
-binding.consoleWallpaperView.refreshFromPrefs()
-binding.consoleProfileRing.isCircle = true
-binding.consoleProfileRing.showWhiteInnerRim = false
-dockRings.forEach { ring ->
-    if (ring is Switch2FocusRingView) {
-        ring.isCircle = true
-        ring.strokeWidthDp = 2.6f
-        ring.showWhiteInnerRim = false
-    }
-}
-```
-
-No `batteryReceiver.onReceive`:
-```kotlin
-val pct = (level * 100) / scale
-val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-binding.consoleBatteryPill.levelPercent = pct
-binding.consoleBatteryPill.isCharging = charging
-binding.consoleBatteryText.text = "$pct%"
-```
-
-Para abrir **Configurações 2 níveis**, **Álbum** e **Grupos** na dock (substituindo as ações desejadas):
-```kotlin
-// No botão de Configurações (dockBtnSettings):
-ConsoleMenuOverlay.showConsoleSettingsScreen(
-    context = this,
-    onThemeChanged = { recreate() },
-    onWallpaperChanged = { binding.consoleWallpaperView.refreshFromPrefs() },
-    onPickWallpaper = { wallpaperImagePicker.launch("image/*") },
-    onOrientationChanged = { applyOrientationPreference() }
-)
-
-// No botão Álbum (dockBtnRefresh):
-ConsoleMenuOverlay.showAlbumScreen(this)
-
-// Para abrir Todos os Softwares & Grupos (ex.: em hintOptions ou atalho):
-ConsoleMenuOverlay.showAllSoftwareScreen(this, allLoadedGames) { game -> launchApp(game) }
-```
-
-No `onInputDeviceAdded` / `onInputDeviceRemoved`:
-```kotlin
-override fun onInputDeviceAdded(deviceId: Int) {
-    updateControllerIndicator()
-    ConsoleSoundManager.playControllerConnect()
-}
-override fun onInputDeviceRemoved(deviceId: Int) {
-    updateControllerIndicator()
-    ConsoleSoundManager.playControllerDisconnect()
-}
-```
-
-No `onKeyDown` (botão físico **Captura / Share** do controle ou `F12`, **sem** botão virtual fixo):
-```kotlin
-KeyEvent.KEYCODE_F12,
-KeyEvent.KEYCODE_SYSRQ,
-KeyEvent.KEYCODE_BUTTON_MODE -> {
-    Switch2CaptureHelper.captureActivity(this, "Skyzu_Home")
+if (keyCode == KeyEvent.KEYCODE_F12 || keyCode == KeyEvent.KEYCODE_SYSRQ || keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
+    org.stratoemu.strato.utils.Switch2CaptureHelper.captureActivity(this, appItem?.title ?: "Skyzu", binding.gameView)
     return true
 }
 ```
-
-### 4. Captura dentro do jogo no `EmulationActivity.kt`
-Adicione no `onKeyDown` (usando o `binding.gameView` real do `emu_activity.xml`):
-```kotlin
-KeyEvent.KEYCODE_F12,
-KeyEvent.KEYCODE_SYSRQ,
-KeyEvent.KEYCODE_BUTTON_MODE -> {
-    org.stratoemu.strato.utils.Switch2CaptureHelper.captureActivity(
-        activity = this,
-        label = item?.title ?: "Skyzu",
-        gameSurfaceView = binding.gameView
-    )
-    return true
-}
-```
-
-### 5. Compilar no Android Studio
-Abra o projeto no Android Studio e execute **Build > Make Project** ou:
-```bash
-./gradlew assembleDevDebug
-```
+4. **Avatares**: mantenha seus PNGs em `app/src/main/assets/avatars/`.
+5. **Compile no Android Studio** (Build › Rebuild Project ou `./gradlew assembleDebug`).
+   - *Observação*: o `FirmwareImportPreference.kt` original **não foi alterado**, garantindo que os métodos JNI `fetchFirmwareVersion` / `extractFonts` continuem funcionando sem nenhum erro.

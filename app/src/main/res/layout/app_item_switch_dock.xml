@@ -3,63 +3,103 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/item_click_layout"
-    android:layout_width="174dp"
-    android:layout_height="174dp"
-    android:layout_gravity="center_vertical"
-    android:layout_marginHorizontal="2dp"
+    android:layout_width="178dp"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="4dp"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:focusable="false"
-    android:padding="8dp">
+    android:paddingTop="24dp"
+    android:paddingBottom="6dp">
 
-    <!-- Anel luminoso animado Switch 2 (ciano elétrico -> azul celeste) -->
-    <org.stratoemu.strato.ui.Switch2FocusRingView
-        android:id="@+id/selection_ring"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="invisible"
+    <!-- Título limpo imediatamente ACIMA do card focado (nunca sobrepõe o avatar!) -->
+    <TextView
+        android:id="@+id/text_focused_label"
+        android:layout_width="260dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="13.5sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        tools:text="Captain Toad: Treasure Tracker"
         tools:visibility="visible" />
 
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/item_card"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_margin="6dp"
-        app:cardBackgroundColor="?attr/colorSurface"
-        app:cardCornerRadius="14dp"
-        app:cardElevation="2dp"
-        app:strokeWidth="0dp">
+    <FrameLayout
+        android:id="@+id/item_card_container"
+        android:layout_width="174dp"
+        android:layout_height="174dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="2dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
-        <FrameLayout
+        <org.stratoemu.strato.ui.Switch2FocusRingView
+            android:id="@+id/selection_ring"
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="match_parent"
+            android:visibility="invisible" />
 
-            <ImageView
-                android:id="@+id/icon"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/item_card"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_margin="4dp"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:cardCornerRadius="10dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@string/app_name"
-                android:scaleType="centerCrop"
-                tools:src="@drawable/ic_avatar_0" />
+                android:layout_height="match_parent">
 
-            <!-- ViewBinding compatibilidade com AppViewItem.kt -->
-            <TextView
-                android:id="@+id/text_title"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:visibility="gone" />
+                <ImageView
+                    android:id="@+id/icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    tools:src="@drawable/default_icon" />
 
-            <TextView
-                android:id="@+id/text_version"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:visibility="gone" />
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="68dp"
+                    android:layout_gravity="bottom"
+                    android:background="@drawable/bg_game_card_scrim" />
 
-            <TextView
-                android:id="@+id/text_author"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:visibility="gone" />
-        </FrameLayout>
-    </com.google.android.material.card.MaterialCardView>
+                <TextView
+                    android:id="@+id/text_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:paddingHorizontal="10dp"
+                    android:paddingBottom="9dp"
+                    android:shadowColor="#CC000000"
+                    android:shadowDy="2"
+                    android:shadowRadius="4"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    tools:text="Super Mario 3D World" />
+
+                <!-- Mantidos para compatibilidade total com LayoutBinding -->
+                <TextView
+                    android:id="@+id/text_version"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/text_author"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
 </FrameLayout>
