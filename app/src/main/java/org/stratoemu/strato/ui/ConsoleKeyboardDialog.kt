@@ -112,8 +112,8 @@ object ConsoleKeyboardDialog {
             clipToPadding = false
         }
 
-        val keyViews = Array(4) { ArrayNull -> ArrayOfNullsHelper.create(12) }
-        val keyRings = Array(4) { ArrayOfNullsHelper.createRings(12) }
+        val keyViews = Array(4) { arrayOfNulls<TextView>(12) }
+        val keyRings = Array(4) { arrayOfNulls<Switch2FocusRingView>(12) }
 
         fun renderDisplay() {
             val before = textBuf.substring(0, cursor)
@@ -284,8 +284,4 @@ object ConsoleKeyboardDialog {
         dialog.show()
     }
 
-    private object ArrayOfNullsHelper {
-        fun create(size: Int): Array<TextView?> = arrayOfNulls(size)
-        fun createRings(size: Int): Array<Switch2FocusRingView?> = arrayOfNulls(size)
-    }
 }

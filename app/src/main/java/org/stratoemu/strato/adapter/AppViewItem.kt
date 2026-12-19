@@ -55,12 +55,15 @@ class AppViewItem(
     private val onLongClick: InteractionFunction,
     private val onSelected: InteractionFunction = {},
     private val isSelectedProvider: (AppItem) -> Boolean = { false }
-) : GenericListItem<LayoutBinding<ViewBinding>>() {
+) : GenericListItem<ViewBinding>() {
 
     override fun getViewBindingFactory() = LayoutBindingFactory(layoutType)
 
-    override fun bind(holder: GenericViewHolder<LayoutBinding<ViewBinding>>, position: Int) {
-        val binding = holder.binding.binding as AppItemSwitchDockBinding
+    override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
+        // GenericAdapter entrega um ViewBinding genérico; o factory desta classe
+        // sempre cria SwitchDockBinding, que encapsula AppItemSwitchDockBinding.
+        val dockBinding = holder.binding as? SwitchDockBinding ?: return
+        val binding = dockBinding.binding
         val selected = isSelectedProvider(item)
 
         binding.textTitle.text = item.title
@@ -70,7 +73,7 @@ class AppViewItem(
         binding.textAuthor.text = item.author
         binding.icon.setImageBitmap(item.bitmapIcon)
 
-        val ring = binding.selectionRing as Switch2FocusRingView
+        val ring = binding.selectionRing
         ring.isCircle = false
         ring.cornerRadiusDp = 13f
         ring.strokeWidthDp = 3.1f
@@ -105,10 +108,10 @@ class AppViewItem(
 
     override fun key() = item.key()
 
-    override fun areItemsTheSame(other: GenericListItem<LayoutBinding<ViewBinding>>) =
+    override fun areItemsTheSame(other: GenericListItem<ViewBinding>) =
         other is AppViewItem && key() == other.key()
 
-    override fun areContentsTheSame(other: GenericListItem<LayoutBinding<ViewBinding>>) =
+    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) =
         other is AppViewItem && item == other.item && isSelectedProvider(item) == other.isSelectedProvider(other.item)
 }
 
@@ -122,12 +125,12 @@ class ImportSlotViewItem(
     private val isSelectedProvider: () -> Boolean,
     private val onClick: () -> Unit,
     private val onSelected: () -> Unit
-) : GenericListItem<AppItemImportSlotBinding>() {
+) : GenericListItem<ViewBinding>() {
 
     override fun getViewBindingFactory() = ImportSlotFactory
 
-    override fun bind(holder: GenericViewHolder<AppItemImportSlotBinding>, position: Int) {
-        val b = holder.binding
+    override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
+        val b = holder.binding as? AppItemImportSlotBinding ?: return
         val selected = isSelectedProvider()
         b.importFocusedLabel.isVisible = selected
         b.importSelectionRing.cornerRadiusDp = 13f
@@ -150,8 +153,8 @@ class ImportSlotViewItem(
     }
 
     override fun key() = "__skyzu_import_slot__"
-    override fun areItemsTheSame(other: GenericListItem<AppItemImportSlotBinding>) = other is ImportSlotViewItem
-    override fun areContentsTheSame(other: GenericListItem<AppItemImportSlotBinding>) = other is ImportSlotViewItem && isSelectedProvider() == other.isSelectedProvider()
+    override fun areItemsTheSame(other: GenericListItem<ViewBinding>) = other is ImportSlotViewItem
+    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) = other is ImportSlotViewItem && isSelectedProvider() == other.isSelectedProvider()
 }
 
 /** Botão circular "Todos os Softwares & Grupos" (4 quadrados) no fim do carrossel Switch 2. */
@@ -164,12 +167,12 @@ class AllSoftwareCircleViewItem(
     private val isSelectedProvider: () -> Boolean,
     private val onClick: () -> Unit,
     private val onSelected: () -> Unit
-) : GenericListItem<AppItemAllSoftwareBinding>() {
+) : GenericListItem<ViewBinding>() {
 
     override fun getViewBindingFactory() = AllSoftwareFactory
 
-    override fun bind(holder: GenericViewHolder<AppItemAllSoftwareBinding>, position: Int) {
-        val b = holder.binding
+    override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
+        val b = holder.binding as? AppItemAllSoftwareBinding ?: return
         val selected = isSelectedProvider()
         b.allSwFocusedLabel.isVisible = selected
         b.allSwRing.isCircle = true
@@ -193,6 +196,6 @@ class AllSoftwareCircleViewItem(
     }
 
     override fun key() = "__skyzu_all_software__"
-    override fun areItemsTheSame(other: GenericListItem<AppItemAllSoftwareBinding>) = other is AllSoftwareCircleViewItem
-    override fun areContentsTheSame(other: GenericListItem<AppItemAllSoftwareBinding>) = other is AllSoftwareCircleViewItem && isSelectedProvider() == other.isSelectedProvider()
+    override fun areItemsTheSame(other: GenericListItem<ViewBinding>) = other is AllSoftwareCircleViewItem
+    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) = other is AllSoftwareCircleViewItem && isSelectedProvider() == other.isSelectedProvider()
 }

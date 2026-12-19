@@ -1007,11 +1007,10 @@ object ConsoleMenuOverlay {
                     }.first
                 }
                 2 -> { // Áudio
-                    val sp = context.getSharedPreferences("skyzu_audio", Context.MODE_PRIVATE)
-                    currentRows += makeToggleRow(context, "Sons da Interface Switch 2", "Cliques, confirmação e transição", sp.getBoolean("enabled", true)) {
+                    currentRows += makeToggleRow(context, "Sons da Interface Switch 2", "Cliques, confirmação e transição", ConsoleSoundManager.enabled) {
                         ConsoleSoundManager.setEnabled(context, it)
                     }
-                    currentRows += makeSliderRow(context, "Volume da Interface", "Ajuste de volume dos efeitos", (sp.getFloat("volume", 0.72f) * 100).toInt(), 0, 100, 10) {
+                    currentRows += makeSliderRow(context, "Volume da Interface", "Ajuste de volume dos efeitos", (ConsoleSoundManager.volume * 100).toInt(), 0, 100, 10) {
                         ConsoleSoundManager.setVolume(context, it / 100f)
                     }
                     currentRows += makeToggleRow(context, "Silenciar Jogos", "Desativa saída de áudio do emulador", emuSettings.isAudioOutputDisabled) {

@@ -28,6 +28,12 @@ Este pacote contém **apenas Kotlin + XML + VectorDrawable + Canvas nativos** (z
 
 ---
 
+## Correção adicional de compilação (19/12/2026)
+
+O arquivo `adapter/AppViewItem.kt` foi ajustado para que `AppViewItem`, `ImportSlotViewItem` e `AllSoftwareCircleViewItem` usem `GenericListItem<ViewBinding>`, que é o tipo esperado pelo `GenericAdapter` deste repositório. Os bindings específicos são recuperados com casts seguros no método `bind()`. Isso corrige as incompatibilidades genéricas reportadas em `MainActivity.kt` no build Release #30.
+
+Consulte `CORRECAO_COMPILACAO.md` para o diagnóstico e a validação realizada.
+
 ## Como aplicar no seu repositório Skyzu
 
 1. Extraia o conteúdo deste ZIP **direto na raiz do projeto `Skyzu/`** (mesclando a pasta `app/` e substituindo os arquivos correspondentes).

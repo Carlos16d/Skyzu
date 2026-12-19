@@ -53,7 +53,8 @@
                 android:layout_height="32dp"
                 android:layout_gravity="center"
                 android:contentDescription="Todos os Softwares"
-                app:srcCompat="@drawable/ic_sw2_all_software" />
+                app:srcCompat="@drawable/ic_sw2_all_software"
+                app:tint="?attr/colorOnBackground" />
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 </FrameLayout>

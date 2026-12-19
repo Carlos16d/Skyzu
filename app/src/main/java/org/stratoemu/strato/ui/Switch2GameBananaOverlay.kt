@@ -599,9 +599,9 @@ object Switch2GameBananaOverlay {
             }
         }
 
-        presets.forEachIndexed { i, p ->
+        presets.forEachIndexed { i, preset ->
             val tv = TextView(context).apply {
-                text = p.label
+                text = preset.label
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
                 setPadding(px(12f), px(6f), px(12f), px(6f))
