@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <!-- Pill flutuante limpa do Switch 2 sem sombra pesada -->
+    <!-- Pill flutuante limpa do Switch 2 com borda hairline sutil -->
     <solid android:color="?attr/colorSurfaceVariant" />
+    <stroke
+        android:width="1dp"
+        android:color="#14000000" />
     <corners android:radius="28dp" />
 </shape>

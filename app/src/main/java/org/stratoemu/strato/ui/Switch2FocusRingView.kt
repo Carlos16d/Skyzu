@@ -15,9 +15,8 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Anel luminoso oficial do Nintendo Switch 2 (ciano elétrico -> azul celeste -> branco interno),
- * renderizado por hardware em Canvas com SweepGradient rotativo e pulso suave.
- * Suporta tanto cartões/botões arredondados quanto círculos (dock e avatar).
+ * Anel de foco oficial do Nintendo Switch 2 (ciano elétrico -> azul intenso -> branco suave),
+ * com traço nítido e brilho sutil sem borrão pesado — fiel aos menus reais do Switch 2.
  */
 class Switch2FocusRingView @JvmOverloads constructor(
     context: Context,
@@ -31,17 +30,17 @@ class Switch2FocusRingView @JvmOverloads constructor(
             invalidate()
         }
 
-    var cornerRadiusDp: Float = 16f
+    var cornerRadiusDp: Float = 14f
         set(value) {
             field = value
             invalidate()
         }
 
-    var strokeWidthDp: Float = 3.2f
+    var strokeWidthDp: Float = 2.8f
         set(value) {
             field = value
             ringPaint.strokeWidth = dp(value)
-            glowPaint.strokeWidth = dp(value + 3.4f)
+            glowPaint.strokeWidth = dp(value + 2.2f)
             invalidate()
         }
 
@@ -55,12 +54,12 @@ class Switch2FocusRingView @JvmOverloads constructor(
     private fun dp(v: Float) = v * density
 
     private val gradientColors = intArrayOf(
-        Color.parseColor("#45E4FF"),
-        Color.parseColor("#0099FF"),
-        Color.parseColor("#006BFF"),
-        Color.parseColor("#2CD9FF"),
-        Color.parseColor("#B4F5FF"),
-        Color.parseColor("#45E4FF")
+        Color.parseColor("#007BFF"),
+        Color.parseColor("#00A3FF"),
+        Color.parseColor("#35E0FF"),
+        Color.parseColor("#A5F3FF"),
+        Color.parseColor("#2CD4FF"),
+        Color.parseColor("#007BFF")
     )
 
     private val ringMatrix = Matrix()
@@ -68,19 +67,19 @@ class Switch2FocusRingView @JvmOverloads constructor(
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(6.6f)
-        color = Color.parseColor("#5500C2FF")
+        strokeWidth = dp(5.0f)
+        color = Color.parseColor("#3300A8FF")
     }
 
     private val whiteRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(1.6f)
-        color = Color.parseColor("#F5FFFFFF")
+        strokeWidth = dp(1.25f)
+        color = Color.parseColor("#EBFFFFFF")
     }
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(3.2f)
+        strokeWidth = dp(2.8f)
     }
 
     private val boundsRect = RectF()
@@ -91,7 +90,6 @@ class Switch2FocusRingView @JvmOverloads constructor(
     private var animator: ValueAnimator? = null
 
     init {
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
@@ -123,7 +121,7 @@ class Switch2FocusRingView @JvmOverloads constructor(
         if (isAttachedToWindow && visibility == VISIBLE) {
             if (animator == null) {
                 animator = ValueAnimator.ofFloat(0f, 360f).apply {
-                    duration = 2500L
+                    duration = 2800L
                     repeatCount = ValueAnimator.INFINITE
                     interpolator = LinearInterpolator()
                     addUpdateListener { va ->
@@ -151,7 +149,7 @@ class Switch2FocusRingView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val strokePx = dp(strokeWidthDp)
-        val glowPad = dp(3.5f)
+        val glowPad = dp(1.4f)
         val inset = glowPad + strokePx / 2f
 
         ringShader?.let { shader ->
@@ -160,7 +158,7 @@ class Switch2FocusRingView @JvmOverloads constructor(
         }
 
         val pulse = 0.5f + 0.5f * sin(pulsePhase)
-        glowPaint.alpha = (78 + 75 * pulse).toInt()
+        glowPaint.alpha = (38 + 34 * pulse).toInt()
 
         boundsRect.set(inset, inset, w - inset, h - inset)
         val radius = if (isCircle) min(boundsRect.width(), boundsRect.height()) / 2f else dp(cornerRadiusDp)

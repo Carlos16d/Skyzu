@@ -1,10 +1,19 @@
-# Skyzu — Interface Nativa Nintendo Switch 2 (v3 — 100% Android Nativo)
+# Skyzu — Interface Nativa Nintendo Switch 2 (v4 — Capas/Keys Corrigidos + UI Polida)
 
-Este pacote contém **apenas Kotlin + XML + VectorDrawable + Canvas nativos** (zero WebView, zero Compose) feitos sob medida para o repositório **`Carlos16d/Skyzu` (`org.stratoemu.strato`)**, mantendo intactos o core C++, JNI (`FirmwareImportPreference`), `MainViewModel`, `EmulationActivity` e todas as funções reais do emulador.
+Este pacote contém **apenas Kotlin + XML + VectorDrawable + Canvas nativos** (zero WebView, zero Compose) + **patches pontuais de carregamento de capas/chaves** (`nsp.cpp`, `xci.cpp`, `loader_jni.cpp`, `KeyReader.kt`, `RomFile.kt`, `MainViewModel.kt`, `KeyPickerPreference.kt`) feitos sob medida para o repositório **`Carlos16d/Skyzu` (`org.stratoemu.strato`)**, mantendo intacta a correção de `ViewBinding` / `GenericAdapter` do commit `0da9798`.
 
 ---
 
-## O que foi incluído / corrigido nesta v3
+## O que foi corrigido nesta v4 (Bugs de capas / keys + UI)
+
+1. **Causa raiz das capas sumindo (`nsp.cpp` / `xci.cpp`):** `GetIcon()` esquecia `language::ToString(...)` no fallback (e `BrazilianPortuguese` não é mapeado diretamente). Agora tenta o idioma solicitado → `language::ToString(GetFirstSupportedTitleLanguage())` (com guarda `supportedTitleLanguages != 0`) → `AmericanEnglish` → `Japanese` → qualquer `icon_*.dat` não vazio no `controlRomFs`.
+2. **Corrupção do cache `roms.bin` (`RomFile.kt`):** `AppEntry.readObject()` chamava `BitmapFactory.decodeStream(input)` direto no `ObjectInputStream` compartilhado, o que podia consumir bytes do próximo jogo e gerar capas nulas. Agora grava/lê bytes com prefixo de tamanho (`writeInt` + `readFully`) e incrementa `serialVersionUID = 2L` para renovar o cache antigo automaticamente.
+3. **Metadados e leitura de ROMs tolerantes (`RomFile.kt` & `loader_jni.cpp`):** preserva nome/versão/título/autor mesmo se um campo ou ícone vier vazio, usa `programId` como fallback quando `saveDataOwnerId` é zero, envolve `openFileDescriptor`/`populate` em `try/catch` (sem fechar `pfd` prematuramente no HyperOS 16) e faz parsing case-insensitive de `.tik`/`.nca`.
+4. **Chaves `prod.keys` / `title.keys` case-insensitive e atualização imediata (`KeyReader.kt`, `MainViewModel.kt`, `MainActivity.kt`, `KeyPickerPreference.kt`):** normaliza nomes e chaves para minúsculo (o `key_store.cpp` compara em minúsculo), limpa comentários `#`/`;`, remove `roms.bin` e reescaneia assim que keys novas são importadas, salva o cache também no `checkRomHash()` e usa assinatura estável sem depender de `hashCode()` de `Bitmap`.
+5. **Compatibilidade `0da9798` preservada (`AppViewItem.kt`):** mantém `GenericListItem<ViewBinding>` / `SwitchDockBinding` e corrige `areContentsTheSame` para refletir mudanças de capa e seleção.
+6. **Polimento visual Switch 2 nativo:** `Switch2FocusRingView` mais nítido (sem borrão pesado), borda hairline na dock pill, abas **`L` — `Jogos (N)` | `Grupos (M)` — `R`** com collage `1+2` e botão `+ Criar Grupo` circular azul suave em `Switch2GroupsOverlay`, **3 cards visuais de tema (`BRANCO` / `CINZA` / `PRETO`)** + **5 chips de fundo (`Padrão`, `Ondas`, `Aurora`, `Neon`, `Grade`) + `Da Galeria`** + **`Testar Som`** + barra azul vertical na sidebar de `Configurações`, e estado vazio com ícone de câmera desenhado em Canvas no **`Álbum (0)`**.
+
+## O que foi incluído / mantido da v3
 
 1. **`MainActivity.kt` pronto (drop-in)** — substitui o antigo `MainActivity.kt` mantendo Hilt (`@AndroidEntryPoint`), `AppSettings`, `MainViewModel`, `BatteryReceiver`, `InputDeviceListener` e todos os launchers reais (`documentPicker`, `profileImagePicker`, `wallpaperImagePicker`, `prodKeysPicker`, `titleKeysPicker`, `updateNspPicker`, `modZipPicker`, `saveImportPicker`, `saveExportLauncher`).
 2. **Ícones vetoriais Switch 2 (`res/drawable/ic_dock_*.xml`)** — substitui os ícones antigos (Joy-Con vermelho/azul, banana amarela, seta roxa) pelos 7 vetores limpos e fiéis:
@@ -27,12 +36,6 @@ Este pacote contém **apenas Kotlin + XML + VectorDrawable + Canvas nativos** (z
 12. **Indicador 4 LEDs + mini controle no canto inferior esquerdo** e sons de conectar/desconectar controle.
 
 ---
-
-## Correção adicional de compilação (19/12/2026)
-
-O arquivo `adapter/AppViewItem.kt` foi ajustado para que `AppViewItem`, `ImportSlotViewItem` e `AllSoftwareCircleViewItem` usem `GenericListItem<ViewBinding>`, que é o tipo esperado pelo `GenericAdapter` deste repositório. Os bindings específicos são recuperados com casts seguros no método `bind()`. Isso corrige as incompatibilidades genéricas reportadas em `MainActivity.kt` no build Release #30.
-
-Consulte `CORRECAO_COMPILACAO.md` para o diagnóstico e a validação realizada.
 
 ## Como aplicar no seu repositório Skyzu
 

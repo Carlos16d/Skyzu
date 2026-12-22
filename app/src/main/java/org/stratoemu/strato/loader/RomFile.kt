@@ -94,12 +94,20 @@ data class AppEntry(
             output.writeUTF(author)
         output.writeInt(loaderResult.value)
         output.writeBoolean(icon != null)
-        icon?.let {
+        val iconBytes = icon?.let { bmp ->
+            val baos = java.io.ByteArrayOutputStream()
             @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                it.compress(Bitmap.CompressFormat.WEBP_LOSSY, 100, output)
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                Bitmap.CompressFormat.WEBP_LOSSY
             else
-                it.compress(Bitmap.CompressFormat.WEBP, 100, output)
+                Bitmap.CompressFormat.WEBP
+            if (bmp.compress(fmt, 92, baos)) baos.toByteArray() else null
+        }
+        if (iconBytes != null && iconBytes.isNotEmpty()) {
+            output.writeInt(iconBytes.size)
+            output.write(iconBytes)
+        } else {
+            output.writeInt(0)
         }
     }
 
@@ -114,15 +122,21 @@ data class AppEntry(
         if (input.readBoolean())
             author = input.readUTF()
         loaderResult = LoaderResult.get(input.readInt())
-        if (input.readBoolean())
-            icon = BitmapFactory.decodeStream(input)
+        if (input.readBoolean()) {
+            val size = input.readInt()
+            if (size in 1..(16 * 1024 * 1024)) {
+                val bytes = ByteArray(size)
+                input.readFully(bytes)
+                icon = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        }
     }
 
     companion object {
         /*
          * The serialization version must be incremented after any changes to this class
          */
-        private const val serialVersionUID : Long = 1L
+        private const val serialVersionUID : Long = 2L
     }
 }
 
@@ -163,22 +177,47 @@ internal class RomFile(context : Context, format : RomFormat, uri : Uri, systemL
         get() = result == LoaderResult.Success
 
     init {
-        val pfd = context.contentResolver.openFileDescriptor(uri, "r")!!
-        result = LoaderResult.get(populate(format.ordinal, pfd.fd, "${context.filesDir.canonicalPath}/keys/", systemLanguage))
-        // NAO fechar pfd aqui: HyperOS 16 mata o processo no binder releaseProvider ao fechar.
-        // O GC vai fechar via finalize() de ParcelFileDescriptor.
-
-        appEntry = applicationName?.let { name ->
-            applicationVersion?.let { version ->
-                applicationTitleId?.let { titleId ->
-                    applicationAuthor?.let { author ->
-                        rawIcon?.let { icon ->
-                            AppEntry(name, version, titleId, author, BitmapFactory.decodeByteArray(icon, 0, icon.size), format, uri, result)
-                        }
-                    }
-                }
+        result = try {
+            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+            if (pfd != null) {
+                // NAO fechar pfd aqui: HyperOS 16 mata o processo no binder releaseProvider ao fechar.
+                // O GC vai fechar via finalize() de ParcelFileDescriptor.
+                LoaderResult.get(populate(format.ordinal, pfd.fd, "${context.filesDir.canonicalPath}/keys/", systemLanguage))
+            } else {
+                LoaderResult.ParsingError
             }
-        } ?: AppEntry(context, format, uri, result)
+        } catch (_ : Exception) {
+            LoaderResult.ParsingError
+        }
+
+        val decodedIcon = rawIcon?.takeIf { it.isNotEmpty() }?.let { bytes ->
+            try {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_ : Exception) {
+                null
+            }
+        }
+
+        val fallbackEntry = try {
+            AppEntry(context, format, uri, result)
+        } catch (_ : Exception) {
+            AppEntry(uri.lastPathSegment?.substringAfterLast('/') ?: "Game", null, null, null, null, format, uri, result)
+        }
+
+        appEntry = if (!applicationName.isNullOrBlank()) {
+            AppEntry(
+                name = applicationName!!,
+                version = applicationVersion ?: fallbackEntry.version,
+                titleId = applicationTitleId ?: fallbackEntry.titleId,
+                author = applicationAuthor ?: fallbackEntry.author,
+                icon = decodedIcon,
+                format = format,
+                uri = uri,
+                loaderResult = result
+            )
+        } else {
+            fallbackEntry.apply { icon = decodedIcon }
+        }
     }
 
     /**

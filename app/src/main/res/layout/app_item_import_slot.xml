@@ -43,9 +43,10 @@
             android:layout_height="match_parent"
             android:layout_margin="4dp"
             app:cardBackgroundColor="?attr/colorSurfaceVariant"
-            app:cardCornerRadius="10dp"
+            app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            app:strokeColor="#1F000000"
+            app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"

@@ -28,7 +28,7 @@ object KeyReader {
         companion object {
             fun parse(keyName : String) = values().first { it.keyName == keyName }
             fun parse(documentFile : DocumentFile) = values().first { it.fileName == documentFile.name }
-            fun parseOrNull(documentFile : DocumentFile) = values().find { it.fileName == documentFile.name }
+            fun parseOrNull(documentFile : DocumentFile) = documentFile.name?.lowercase()?.let { n -> values().find { it.fileName == n } }
         }
     }
 
@@ -39,7 +39,7 @@ object KeyReader {
             if (file.isDirectory) {
                 importFromDirectory(context, file)
             } else {
-                KeyType.parseOrNull(file)?.let { import(context, file.uri, it) }
+                KeyType.parseOrNull(file)?.let { try { import(context, file.uri, it) } catch (e : Exception) { Log.w(Tag, "Skipping key ${file.name}: ${e.message}") } }
             }
         }
     }
@@ -108,8 +108,8 @@ object KeyReader {
             if (separator <= 0)
                 continue
 
-            val key = line.substring(0, separator).trim()
-            val value = line.substring(separator + 1).substringBefore(';').trim()
+            val key = line.substring(0, separator).trim().lowercase()
+            val value = line.substring(separator + 1).substringBefore(';').substringBefore('#').trim().lowercase()
             val valid = when (keyType) {
                 KeyType.Title -> key.length == 32 && isHexString(key) && value.length == 32 && isHexString(value)
                 KeyType.Prod -> key.contains("_") && value.isNotEmpty() && isHexString(value)

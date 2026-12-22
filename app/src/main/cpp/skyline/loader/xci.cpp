@@ -2,6 +2,7 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <algorithm>
+#include <cctype>
 #include <common.h>
 #include <kernel/types/KProcess.h>
 #include <vfs/region_backing.h>
@@ -39,7 +40,12 @@ namespace skyline::loader {
 
             root = secure->OpenDirectory("", {false, true});
             for (const auto &entry : root->Read()) {
-                if (entry.name.substr(entry.name.find_last_of('.') + 1) != "nca")
+                auto dot = entry.name.find_last_of('.');
+                if (dot == std::string::npos)
+                    continue;
+                std::string ext = entry.name.substr(dot + 1);
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (ext != "nca")
                     continue;
 
                 try {
@@ -80,8 +86,11 @@ namespace skyline::loader {
         romFs = programNca->romFs;
         programId = programNca->header.programId;
         baseRomFsSection = programNca->romFsSection;
-        controlRomFs = std::make_shared<vfs::RomFileSystem>(controlNca->romFs);
-        nacp.emplace(controlRomFs->OpenFile("control.nacp"));
+        try { controlRomFs = std::make_shared<vfs::RomFileSystem>(controlNca->romFs); } catch (const std::exception &) { controlRomFs = nullptr; }
+        if (controlRomFs) {
+            auto _n = controlRomFs->OpenFileUnchecked("control.nacp", {true, false, false});
+            if (_n) nacp.emplace(std::move(_n));
+        }
     }
 
     void *XciLoader::LoadProcessData(const std::shared_ptr<kernel::type::KProcess> &process, const DeviceState &state) {
@@ -95,14 +104,33 @@ namespace skyline::loader {
         if (controlRomFs == nullptr)
             return std::vector<u8>();
 
+        auto tryOpenIcon = [this](const std::string &name) -> std::shared_ptr<vfs::Backing> {
+            auto f = controlRomFs->OpenFileUnchecked(name, {true, false, false});
+            return (f != nullptr && f->size > 0) ? f : nullptr;
+        };
+
         std::shared_ptr<vfs::Backing> icon{};
-
-        auto iconName{fmt::format("icon_{}.dat", language::ToString(language))};
-        if (!(icon = controlRomFs->OpenFileUnchecked(iconName, {true, false, false}))) {
-            iconName = fmt::format("icon_{}.dat", nacp->GetFirstSupportedTitleLanguage());
-            icon = controlRomFs->OpenFileUnchecked(iconName, {true, false, false});
+        // 1) Requested language (exact match)
+        icon = tryOpenIcon(fmt::format("icon_{}.dat", language::ToString(language)));
+        // 2) First supported title language (fixed: wrap with language::ToString)
+        if (!icon && nacp && nacp->supportedTitleLanguages != 0) {
+            icon = tryOpenIcon(fmt::format("icon_{}.dat", language::ToString(nacp->GetFirstSupportedTitleLanguage())));
         }
-
+        // 3) Common default fallbacks
+        if (!icon)
+            icon = tryOpenIcon("icon_AmericanEnglish.dat");
+        if (!icon)
+            icon = tryOpenIcon("icon_Japanese.dat");
+        // 4) Last resort: pick the first non-empty icon_*.dat present in control RomFS
+        if (!icon) {
+            for (const auto &entry : controlRomFs->fileMap) {
+                if (entry.first.starts_with("icon_") && entry.first.ends_with(".dat")) {
+                    icon = tryOpenIcon(entry.first);
+                    if (icon)
+                        break;
+                }
+            }
+        }
         if (icon == nullptr)
             return std::vector<u8>();
 

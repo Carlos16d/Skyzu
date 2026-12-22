@@ -21,23 +21,19 @@ import android.widget.Toast
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.google.android.material.card.MaterialCardView
 import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import org.stratoemu.strato.utils.GroupManager
 
 /**
- * Tela nativa "Todos os Softwares & Grupos" do Skyzu Switch 2:
- * - Abas Softwares / Grupos alternáveis com L / R
- * - Seletor de jogos estilo Switch 2: cabeçalho fixo "Selecionar Softwares para Adicionar",
- *   grade 5 colunas à esquerda com check no canto superior direito e sidebar fixa à direita
- *   com Buscar (Y), contador X / 200 e botão + Avançar.
+ * Tela nativa "Todos os Softwares & Grupos" fiel ao design Nintendo Switch 2:
+ * - Cabeçalho centralizado com chips L / R e abas "Jogos (N)" | "Grupos (M)" com sublinhado azul
+ * - Aba Jogos: grade 6 colunas com capas arredondadas e slots limpos
+ * - Aba Grupos: card "+ Criar Grupo" com ícone circular azul suave + collage 1 grande + 2 pequenas
+ * - Seletor de jogos: grade 5 colunas à esquerda + sidebar direita fixa (Buscar Y, X / 200, + Avançar)
  */
 object Switch2GroupsOverlay {
-
-    private fun resolveColor(context: Context, attr: Int, fallback: Int): Int {
-        val tv = TypedValue()
-        return if (context.theme.resolveAttribute(attr, tv, true)) tv.data else fallback
-    }
 
     private fun createFullscreenDialog(context: Context): Dialog =
         Dialog(context, android.R.style.Theme_NoTitleBar_Fullscreen).apply {
@@ -54,63 +50,373 @@ object Switch2GroupsOverlay {
         }
 
     fun show(context: Context, allGames: List<AppItem>, onLaunchGame: (AppItem) -> Unit) {
-        showGroupsList(context, allGames, onLaunchGame)
+        showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
     }
 
-    private fun showGroupsList(context: Context, allGames: List<AppItem>, onLaunchGame: (AppItem) -> Unit) {
+    private fun showTabbedHome(
+        context: Context,
+        allGames: List<AppItem>,
+        initialTab: Int,
+        onLaunchGame: (AppItem) -> Unit
+    ) {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
         val p = Switch2UiKit.palette(context)
-        val bg = p.bg
-        val surface = p.surface
-        val onBg = p.text
-        val accent = p.accent
-        val divider = p.divider
 
         val groups = GroupManager.getGroups(context)
+        var activeTab = initialTab.coerceIn(0, 1) // 0 = Jogos, 1 = Grupos
+        var focusIdx = 0
+
         val dialog = createFullscreenDialog(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            setBackgroundColor(p.bg)
             setPadding(px(22f), px(12f), px(22f), px(8f))
-        }
-
-        // Cabeçalho fixo
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, px(8f))
-        }
-        header.addView(View(context).apply {
-            background = GradientDrawable().apply { setColor(accent); cornerRadius = px(3f).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(px(5f), px(20f)).apply { rightMargin = px(10f) }
-        })
-        header.addView(TextView(context).apply {
-            text = "Grupos de Jogos (${groups.size})"
-            textSize = 17.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
-        })
-        root.addView(header)
-        root.addView(View(context).apply {
-            setBackgroundColor(divider)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f))
-        })
-
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val grid = GridLayout(context).apply {
-            columnCount = 4
             clipChildren = false
             clipToPadding = false
-            setPadding(0, px(10f), 0, px(10f))
         }
-        scroll.addView(grid)
-        root.addView(scroll)
+
+        // Cabeçalho Switch 2: [L]    Jogos (N)   Grupos (M)    [R]
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(2f), 0, px(6f))
+        }
+
+        fun makeShoulderChip(glyph: String, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = glyph
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.muted)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(p.surface2)
+                cornerRadius = px(5f).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(px(24f), px(22f))
+            setOnClickListener { onClick() }
+        }
+
+        fun makeTabView(label: String): Pair<LinearLayout, Pair<TextView, View>> {
+            val wrap = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(px(16f), px(4f), px(16f), 0)
+            }
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 16.5f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, px(6f))
+            }
+            val line = View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(p.accent)
+                    cornerRadius = px(2f).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(3f))
+            }
+            wrap.addView(tv)
+            wrap.addView(line)
+            return wrap to (tv to line)
+        }
+
+        val (tabGamesWrap, tabGamesPair) = makeTabView("Jogos (${allGames.size})")
+        val (tabGroupsWrap, tabGroupsPair) = makeTabView("Grupos (${groups.size})")
+
+        val contentScroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            clipChildren = false
+            clipToPadding = false
+        }
+        val contentHost = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, px(14f), 0, px(12f))
+        }
+        contentScroll.addView(contentHost)
+
+        val rings = mutableListOf<Switch2FocusRingView>()
+        val actions = mutableListOf<() -> Unit>()
+        var currentColumns = 6
+
+        fun refreshFocus() {
+            val gamesActive = activeTab == 0
+            tabGamesPair.first.setTextColor(if (gamesActive) p.accent else p.muted)
+            tabGamesPair.second.visibility = if (gamesActive) View.VISIBLE else View.INVISIBLE
+            tabGroupsPair.first.setTextColor(if (!gamesActive) p.accent else p.muted)
+            tabGroupsPair.second.visibility = if (!gamesActive) View.VISIBLE else View.INVISIBLE
+
+            rings.forEachIndexed { i, r ->
+                r.visibility = if (i == focusIdx) View.VISIBLE else View.INVISIBLE
+            }
+        }
+
+        fun renderTab() {
+            contentHost.removeAllViews()
+            rings.clear()
+            actions.clear()
+            focusIdx = 0
+
+            if (activeTab == 0) {
+                currentColumns = 6
+                val grid = GridLayout(context).apply {
+                    columnCount = 6
+                    clipChildren = false
+                    clipToPadding = false
+                }
+                allGames.forEachIndexed { idx, g ->
+                    val wrap = FrameLayout(context).apply {
+                        clipChildren = false
+                        clipToPadding = false
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            width = 0
+                            height = px(108f)
+                            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                            setMargins(px(5f), px(5f), px(5f), px(5f))
+                        }
+                    }
+                    val ring = Switch2FocusRingView(context).apply {
+                        cornerRadiusDp = 13f
+                        strokeWidthDp = 2.8f
+                        visibility = View.INVISIBLE
+                    }
+                    val card = MaterialCardView(context).apply {
+                        radius = px(11f).toFloat()
+                        cardElevation = 0f
+                        setCardBackgroundColor(p.surface)
+                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                            setMargins(px(4f), px(4f), px(4f), px(4f))
+                        }
+                        setOnClickListener {
+                            focusIdx = idx
+                            refreshFocus()
+                            ConsoleSoundManager.playLaunch()
+                            dialog.dismiss()
+                            onLaunchGame(g)
+                        }
+                    }
+                    val img = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageBitmap(g.bitmapIcon)
+                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                    }
+                    card.addView(img)
+                    wrap.addView(ring)
+                    wrap.addView(card)
+                    grid.addView(wrap)
+                    rings += ring
+                    actions += {
+                        ConsoleSoundManager.playLaunch()
+                        dialog.dismiss()
+                        onLaunchGame(g)
+                    }
+                }
+                // Fill remainder of row with clean Switch 2 empty slots
+                val rem = (6 - (allGames.size % 6)) % 6
+                val emptyToAdd = if (allGames.isEmpty()) 6 else rem
+                repeat(emptyToAdd) {
+                    val slot = View(context).apply {
+                        background = GradientDrawable().apply {
+                            setColor(p.slotEmpty)
+                            cornerRadius = px(11f).toFloat()
+                        }
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            width = 0
+                            height = px(100f)
+                            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                            setMargins(px(9f), px(9f), px(9f), px(9f))
+                        }
+                    }
+                    grid.addView(slot)
+                }
+                contentHost.addView(grid)
+            } else {
+                currentColumns = 4
+                val grid = GridLayout(context).apply {
+                    columnCount = 4
+                    clipChildren = false
+                    clipToPadding = false
+                }
+
+                // Card 0: Criar Grupo com círculo azul suave e "+" limpo (idêntico ao screenshot!)
+                val createWrap = FrameLayout(context).apply {
+                    clipChildren = false
+                    clipToPadding = false
+                    layoutParams = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = px(136f)
+                        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                        setMargins(px(6f), px(6f), px(6f), px(6f))
+                    }
+                }
+                val createRing = Switch2FocusRingView(context).apply {
+                    cornerRadiusDp = 15f
+                    strokeWidthDp = 2.8f
+                }
+                val openCreate = {
+                    ConsoleSoundManager.playSelect()
+                    dialog.dismiss()
+                    showGroupSelector(context, allGames, null, emptyList()) {
+                        showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
+                    }
+                }
+                val createCard = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        setColor(p.surface)
+                        cornerRadius = px(13f).toFloat()
+                    }
+                    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                        setMargins(px(4f), px(4f), px(4f), px(4f))
+                    }
+                    setOnClickListener { openCreate() }
+                }
+                val plusBadge = TextView(context).apply {
+                    text = "+"
+                    textSize = 22f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(p.accent)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.argb(if (p.isDark) 52 else 28, Color.red(p.accent), Color.green(p.accent), Color.blue(p.accent)))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(px(42f), px(42f)).apply { bottomMargin = px(10f) }
+                }
+                createCard.addView(plusBadge)
+                createCard.addView(TextView(context).apply {
+                    text = "Criar Grupo"
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(p.text)
+                })
+                createWrap.addView(createRing)
+                createWrap.addView(createCard)
+                grid.addView(createWrap)
+                rings += createRing
+                actions += openCreate
+
+                // Cards de grupos com prévia collage de capas (1 grande + 2 pequenas)
+                groups.forEachIndexed { idx, grp ->
+                    val grpGames = allGames.filter { grp.gameKeys.contains(it.key()) }
+                    val wrap = FrameLayout(context).apply {
+                        clipChildren = false
+                        clipToPadding = false
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            width = 0
+                            height = px(136f)
+                            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                            setMargins(px(6f), px(6f), px(6f), px(6f))
+                        }
+                    }
+                    val ring = Switch2FocusRingView(context).apply {
+                        cornerRadiusDp = 15f
+                        strokeWidthDp = 2.8f
+                        visibility = View.INVISIBLE
+                    }
+                    val openDetail = {
+                        ConsoleSoundManager.playSelect()
+                        dialog.dismiss()
+                        showGroupDetail(context, grp, allGames, onLaunchGame)
+                    }
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(px(10f), px(10f), px(10f), px(10f))
+                        background = GradientDrawable().apply {
+                            setColor(p.surface)
+                            cornerRadius = px(13f).toFloat()
+                        }
+                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                            setMargins(px(4f), px(4f), px(4f), px(4f))
+                        }
+                        setOnClickListener { openDetail() }
+                    }
+                    // Collage
+                    val collage = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                            bottomMargin = px(8f)
+                        }
+                    }
+                    val big = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(p.slotEmpty)
+                        grpGames.getOrNull(0)?.let { setImageBitmap(it.bitmapIcon) }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.3f).apply {
+                            rightMargin = px(4f)
+                        }
+                    }
+                    val rightStack = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.7f)
+                    }
+                    val sm1 = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(p.slotEmpty)
+                        grpGames.getOrNull(1)?.let { setImageBitmap(it.bitmapIcon) }
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                            bottomMargin = px(4f)
+                        }
+                    }
+                    val sm2 = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(p.slotEmpty)
+                        grpGames.getOrNull(2)?.let { setImageBitmap(it.bitmapIcon) }
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                    }
+                    rightStack.addView(sm1)
+                    rightStack.addView(sm2)
+                    collage.addView(big)
+                    collage.addView(rightStack)
+                    card.addView(collage)
+
+                    card.addView(TextView(context).apply {
+                        text = "${grp.name} (${grpGames.size})"
+                        maxLines = 1
+                        textSize = 12.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.text)
+                    })
+                    wrap.addView(ring)
+                    wrap.addView(card)
+                    grid.addView(wrap)
+                    rings += ring
+                    actions += openDetail
+                }
+                contentHost.addView(grid)
+            }
+            refreshFocus()
+        }
+
+        val switchTab: (Int) -> Unit = { target ->
+            if (target != activeTab) {
+                activeTab = target
+                ConsoleSoundManager.playMove(if (target == 1) 0.25f else -0.25f)
+                renderTab()
+            }
+        }
+        tabGamesWrap.setOnClickListener { switchTab(0) }
+        tabGroupsWrap.setOnClickListener { switchTab(1) }
+
+        tabBar.addView(makeShoulderChip("L") { switchTab(0) })
+        tabBar.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        tabBar.addView(tabGamesWrap)
+        tabBar.addView(tabGroupsWrap)
+        tabBar.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        tabBar.addView(makeShoulderChip("R") { switchTab(1) })
+        root.addView(tabBar)
 
         root.addView(View(context).apply {
-            setBackgroundColor(divider)
+            setBackgroundColor(p.divider)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f))
+        })
+        root.addView(contentScroll)
+        root.addView(View(context).apply {
+            setBackgroundColor(p.divider)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f))
         })
         root.addView(LinearLayout(context).apply {
@@ -118,134 +424,51 @@ object Switch2GroupsOverlay {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(6f), 0, 0)
             addView(TextView(context).apply {
-                text = "D-Pad: Navegar"
-                textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.muted)
+                text = "L / R: Abas • A: Abrir / Criar • X: Excluir"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(p.muted)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            addView(Switch2UiKit.makeHintItem(context, "X", "Excluir"))
             addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss() })
-            addView(Switch2UiKit.makeHintItem(context, "A", "Abrir"))
+            addView(Switch2UiKit.makeHintItem(context, "A", "Iniciar") { actions.getOrNull(focusIdx)?.invoke() })
         })
 
-        val rings = mutableListOf<Switch2FocusRingView>()
-        val total = 1 + groups.size
-        var focusIdx = 0
-
-        fun refresh() {
-            rings.forEachIndexed { i, r -> r.visibility = if (i == focusIdx) View.VISIBLE else View.INVISIBLE }
-        }
-
-        // Card 0: + Criar Grupo
-        val createWrap = FrameLayout(context).apply {
-            clipChildren = false
-            clipToPadding = false
-            layoutParams = GridLayout.LayoutParams().apply {
-                width = 0
-                height = px(110f)
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(px(5f), px(5f), px(5f), px(5f))
-            }
-        }
-        val createRing = Switch2FocusRingView(context).apply { cornerRadiusDp = 14f; strokeWidthDp = 2.8f }
-        val createCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(surface)
-                cornerRadius = px(12f).toFloat()
-                setStroke(px(1.5f), accent, px(5f).toFloat(), px(4f).toFloat())
-            }
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-                setMargins(px(4f), px(4f), px(4f), px(4f))
-            }
-            setOnClickListener {
-                ConsoleSoundManager.playSelect()
-                dialog.dismiss()
-                showGroupSelector(context, allGames, null, emptyList()) {
-                    showGroupsList(context, allGames, onLaunchGame)
-                }
-            }
-        }
-        createCard.addView(TextView(context).apply { text = "+"; textSize = 26f; setTypeface(null, Typeface.BOLD); setTextColor(accent) })
-        createCard.addView(TextView(context).apply { text = "Criar Grupo"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(onBg) })
-        createWrap.addView(createRing)
-        createWrap.addView(createCard)
-        grid.addView(createWrap)
-        rings += createRing
-
-        groups.forEachIndexed { idx, grp ->
-            val wrap = FrameLayout(context).apply {
-                clipChildren = false
-                clipToPadding = false
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = px(110f)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(px(5f), px(5f), px(5f), px(5f))
-                }
-            }
-            val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 14f; strokeWidthDp = 2.8f; visibility = View.INVISIBLE }
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.BOTTOM
-                setPadding(px(12f), px(10f), px(12f), px(10f))
-                background = GradientDrawable().apply { setColor(surface); cornerRadius = px(12f).toFloat() }
-                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-                    setMargins(px(4f), px(4f), px(4f), px(4f))
-                }
-                setOnClickListener {
-                    ConsoleSoundManager.playSelect()
-                    dialog.dismiss()
-                    showGroupDetail(context, grp, allGames, onLaunchGame)
-                }
-            }
-            card.addView(TextView(context).apply {
-                text = grp.name
-                maxLines = 2
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(onBg)
-            })
-            card.addView(TextView(context).apply {
-                text = "${grp.gameKeys.size} jogo(s)"
-                textSize = 11.5f
-                setTextColor(accent)
-                setTypeface(null, Typeface.BOLD)
-            })
-            wrap.addView(ring)
-            wrap.addView(card)
-            grid.addView(wrap)
-            rings += ring
-        }
-
         dialog.setContentView(root)
+        Switch2UiKit.animateOverlayEnter(root)
         dialog.setOnKeyListener { _, kc, ev ->
             if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val total = actions.size
             when (kc) {
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { focusIdx = (focusIdx + 1) % total; ConsoleSoundManager.playMove(pan = 0.2f); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_LEFT -> { focusIdx = (focusIdx - 1 + total) % total; ConsoleSoundManager.playMove(pan = -0.2f); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { focusIdx = (focusIdx + 4).coerceAtMost(total - 1); ConsoleSoundManager.playMove(); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_UP -> { focusIdx = (focusIdx - 4).coerceAtLeast(0); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_BUTTON_L1 -> { switchTab(0); true }
+                KeyEvent.KEYCODE_BUTTON_R1 -> { switchTab(1); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (total > 0) { focusIdx = (focusIdx + 1) % total; ConsoleSoundManager.playMove(pan = 0.2f); refreshFocus() }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (total > 0) { focusIdx = (focusIdx - 1 + total) % total; ConsoleSoundManager.playMove(pan = -0.2f); refreshFocus() }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (total > 0) { focusIdx = (focusIdx + currentColumns).coerceAtMost(total - 1); ConsoleSoundManager.playMove(); refreshFocus() }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (total > 0) { focusIdx = (focusIdx - currentColumns).coerceAtLeast(0); ConsoleSoundManager.playMove(); refreshFocus() }
+                    true
+                }
                 KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (focusIdx > 0) {
-                        val grp = groups[focusIdx - 1]
-                        GroupManager.deleteGroup(context, grp.id)
+                    if (activeTab == 1 && focusIdx > 0 && focusIdx - 1 < groups.size) {
+                        GroupManager.deleteGroup(context, groups[focusIdx - 1].id)
                         ConsoleSoundManager.playBack()
                         dialog.dismiss()
-                        showGroupsList(context, allGames, onLaunchGame)
+                        showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
                     }
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    ConsoleSoundManager.playSelect()
-                    dialog.dismiss()
-                    if (focusIdx == 0) {
-                        showGroupSelector(context, allGames, null, emptyList()) {
-                            showGroupsList(context, allGames, onLaunchGame)
-                        }
-                    } else {
-                        showGroupDetail(context, groups[focusIdx - 1], allGames, onLaunchGame)
-                    }
+                    actions.getOrNull(focusIdx)?.invoke()
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
@@ -256,7 +479,7 @@ object Switch2GroupsOverlay {
                 else -> false
             }
         }
-        refresh()
+        renderTab()
         dialog.show()
     }
 
@@ -274,12 +497,6 @@ object Switch2GroupsOverlay {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
         val p = Switch2UiKit.palette(context)
-        val bg = p.bg
-        val surface = p.surface
-        val surface2 = p.surface2
-        val onBg = p.text
-        val accent = p.accent
-        val divider = p.divider
 
         val selectedKeys = initialKeys.toMutableSet()
         var query = ""
@@ -290,38 +507,36 @@ object Switch2GroupsOverlay {
         val dialog = createFullscreenDialog(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            setBackgroundColor(p.bg)
             setPadding(px(20f), px(10f), px(20f), px(8f))
         }
 
-        // Sub-cabeçalho fixo (nunca cortado)
         val subHeader = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, px(8f))
         }
         subHeader.addView(View(context).apply {
-            background = GradientDrawable().apply { setColor(accent); cornerRadius = px(3f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.accent); cornerRadius = px(3f).toFloat() }
             layoutParams = LinearLayout.LayoutParams(px(5f), px(18f)).apply { rightMargin = px(8f) }
         })
         subHeader.addView(TextView(context).apply {
             text = "Selecionar Softwares para Adicionar"
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
+            setTextColor(p.text)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val focusedTitleChip = TextView(context).apply {
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
+            setTextColor(p.text)
             setPadding(px(12f), px(4f), px(12f), px(4f))
-            background = GradientDrawable().apply { setColor(surface); cornerRadius = px(14f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(14f).toFloat() }
         }
         subHeader.addView(focusedTitleChip)
         root.addView(subHeader)
 
-        // Split horizontal: grade à esquerda + sidebar fixa à direita
         val split = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -338,11 +553,10 @@ object Switch2GroupsOverlay {
         scroll.addView(grid)
         split.addView(scroll)
 
-        // Sidebar direita fixa
         val sidebar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(10f), px(10f), px(10f), px(10f))
-            background = GradientDrawable().apply { setColor(surface); cornerRadius = px(14f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(14f).toFloat() }
             layoutParams = LinearLayout.LayoutParams(px(176f), LinearLayout.LayoutParams.MATCH_PARENT).apply {
                 leftMargin = px(10f)
             }
@@ -353,10 +567,10 @@ object Switch2GroupsOverlay {
             text = "Buscar (Y)"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
+            setTextColor(p.text)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(10f), px(8f), px(10f), px(8f))
-            background = GradientDrawable().apply { setColor(surface2); cornerRadius = px(10f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.surface2); cornerRadius = px(10f).toFloat() }
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(px(3f), px(3f), px(3f), px(3f))
             }
@@ -368,10 +582,10 @@ object Switch2GroupsOverlay {
         val counterTv = TextView(context).apply {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
+            setTextColor(p.text)
             gravity = Gravity.CENTER
             setPadding(px(8f), px(8f), px(8f), px(8f))
-            background = GradientDrawable().apply { setColor(surface2); cornerRadius = px(10f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.surface2); cornerRadius = px(10f).toFloat() }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = px(8f)
             }
@@ -389,7 +603,7 @@ object Switch2GroupsOverlay {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(px(12f), px(10f), px(12f), px(10f))
-            background = GradientDrawable().apply { setColor(accent); cornerRadius = px(20f).toFloat() }
+            background = GradientDrawable().apply { setColor(p.accent); cornerRadius = px(20f).toFloat() }
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(px(3f), px(3f), px(3f), px(3f))
             }
@@ -401,7 +615,7 @@ object Switch2GroupsOverlay {
         root.addView(split)
 
         root.addView(View(context).apply {
-            setBackgroundColor(divider)
+            setBackgroundColor(p.divider)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1f)).apply { topMargin = px(6f) }
         })
         root.addView(LinearLayout(context).apply {
@@ -457,7 +671,7 @@ object Switch2GroupsOverlay {
                 val checked = filtered.getOrNull(i)?.let { selectedKeys.contains(it.key()) } == true
                 ck.text = if (checked) "✓" else ""
                 ck.background = GradientDrawable().apply {
-                    setColor(if (checked) accent else Color.argb(120, 0, 0, 0))
+                    setColor(if (checked) p.accent else Color.argb(120, 0, 0, 0))
                     cornerRadius = px(6f).toFloat()
                     setStroke(px(1.5f), Color.WHITE)
                 }
@@ -487,8 +701,10 @@ object Switch2GroupsOverlay {
                     strokeWidthDp = 2.6f
                     visibility = View.INVISIBLE
                 }
-                val card = FrameLayout(context).apply {
-                    background = GradientDrawable().apply { setColor(surface); cornerRadius = px(10f).toFloat() }
+                val card = MaterialCardView(context).apply {
+                    radius = px(10f).toFloat()
+                    cardElevation = 0f
+                    setCardBackgroundColor(p.surface)
                     layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
                         setMargins(px(3.5f), px(3.5f), px(3.5f), px(3.5f))
                     }
@@ -620,22 +836,18 @@ object Switch2GroupsOverlay {
         val dp = context.resources.displayMetrics.density
         fun px(v: Float) = (v * dp).toInt()
         val p = Switch2UiKit.palette(context)
-        val bg = p.bg
-        val surface = p.surface
-        val onBg = p.text
-        val accent = p.accent
 
         val dialog = createFullscreenDialog(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            setBackgroundColor(p.bg)
             setPadding(px(22f), px(12f), px(22f), px(8f))
         }
         root.addView(TextView(context).apply {
             text = "${group.name} (${groupGames.size})"
             textSize = 17.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(onBg)
+            setTextColor(p.text)
             setPadding(0, 0, 0, px(8f))
         })
 
@@ -655,7 +867,11 @@ object Switch2GroupsOverlay {
             addView(Switch2UiKit.makeHintItem(context, "Y", "Editar"))
             addView(Switch2UiKit.makeHintItem(context, "R", "Renomear"))
             addView(Switch2UiKit.makeHintItem(context, "X", "Excluir"))
-            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") { ConsoleSoundManager.playBack(); dialog.dismiss(); showGroupsList(context, allGames, onLaunchGame) })
+            addView(Switch2UiKit.makeHintItem(context, "B", "Voltar") {
+                ConsoleSoundManager.playBack()
+                dialog.dismiss()
+                showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
+            })
             addView(Switch2UiKit.makeHintItem(context, "A", "Iniciar"))
         })
 
@@ -672,16 +888,22 @@ object Switch2GroupsOverlay {
                 }
             }
             val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 12f; strokeWidthDp = 2.6f; visibility = View.INVISIBLE }
-            val img = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(g.bitmapIcon)
-                setBackgroundColor(surface)
+            val card = MaterialCardView(context).apply {
+                radius = px(10f).toFloat()
+                cardElevation = 0f
+                setCardBackgroundColor(p.surface)
                 layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
                     setMargins(px(4f), px(4f), px(4f), px(4f))
                 }
                 setOnClickListener { ConsoleSoundManager.playLaunch(); dialog.dismiss(); onLaunchGame(g) }
             }
-            wrap.addView(ring); wrap.addView(img); grid.addView(wrap); rings += ring
+            val img = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(g.bitmapIcon)
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            }
+            card.addView(img)
+            wrap.addView(ring); wrap.addView(card); grid.addView(wrap); rings += ring
         }
 
         dialog.setContentView(root)
@@ -692,7 +914,9 @@ object Switch2GroupsOverlay {
                 KeyEvent.KEYCODE_DPAD_LEFT -> { if (groupGames.isNotEmpty()) { focusIdx = (focusIdx - 1 + groupGames.size) % groupGames.size; ConsoleSoundManager.playMove(); refresh() }; true }
                 KeyEvent.KEYCODE_BUTTON_Y -> {
                     ConsoleSoundManager.playSelect(); dialog.dismiss()
-                    showGroupSelector(context, allGames, group, group.gameKeys) { showGroupsList(context, allGames, onLaunchGame) }
+                    showGroupSelector(context, allGames, group, group.gameKeys) {
+                        showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
+                    }
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_R1 -> {
@@ -700,14 +924,14 @@ object Switch2GroupsOverlay {
                     ConsoleKeyboardDialog.show(context, group.name, "Renomear Grupo") { n ->
                         GroupManager.updateGroup(context, group.id, n, group.gameKeys)
                         dialog.dismiss()
-                        showGroupsList(context, allGames, onLaunchGame)
+                        showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
                     }
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_X -> {
                     GroupManager.deleteGroup(context, group.id)
                     ConsoleSoundManager.playBack(); dialog.dismiss()
-                    showGroupsList(context, allGames, onLaunchGame)
+                    showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -715,7 +939,9 @@ object Switch2GroupsOverlay {
                     true
                 }
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                    ConsoleSoundManager.playBack(); dialog.dismiss(); showGroupsList(context, allGames, onLaunchGame); true
+                    ConsoleSoundManager.playBack(); dialog.dismiss()
+                    showTabbedHome(context, allGames, initialTab = 1, onLaunchGame = onLaunchGame)
+                    true
                 }
                 else -> false
             }

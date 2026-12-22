@@ -894,7 +894,7 @@ object ConsoleMenuOverlay {
     ) {
         val appSettings = AppSettings(context)
         val emuSettings = EmulationSettings.global
-        val sections = listOf("Temas e Fundo", "Tela e Gráficos", "Áudio", "Console")
+        val sections = listOf("Temas", "Tela e Gráficos", "Áudio", "Console")
         var secIdx = 0
         var pane = 0
         var rowIdx = 0
@@ -940,14 +940,18 @@ object ConsoleMenuOverlay {
 
         val currentRows = mutableListOf<FocusRow>()
 
+        val sideBars = mutableListOf<View>()
+        val sideCards = mutableListOf<LinearLayout>()
+
         fun refreshFocus() {
             sideRings.forEachIndexed { i, r ->
                 val sel = i == secIdx
                 r.visibility = if (pane == 0 && sel) View.VISIBLE else View.INVISIBLE
                 sideTexts[i].setTextColor(if (sel) p.accent else p.text)
-                sideTexts[i].background = GradientDrawable().apply {
+                sideBars[i].visibility = if (sel) View.VISIBLE else View.INVISIBLE
+                sideCards[i].background = GradientDrawable().apply {
                     setColor(if (sel) p.surface else Color.TRANSPARENT)
-                    cornerRadius = px(context, 11f).toFloat()
+                    cornerRadius = px(context, 12f).toFloat()
                 }
             }
             currentRows.forEachIndexed { i, r ->
@@ -959,26 +963,163 @@ object ConsoleMenuOverlay {
         fun renderSection() {
             rightCol.removeAllViews(); currentRows.clear(); rowIdx = 0
             when (secIdx) {
-                0 -> { // Temas e Fundo
-                    val themeNames = arrayOf("BRANCO", "CINZA", "PRETO")
-                    currentRows += makeValueCycleRow(context, "Tema do Console", "Aplica a paleta oficial Nintendo Switch 2", themeNames, appSettings.appTheme.coerceIn(0, 2)) { idx ->
-                        appSettings.appTheme = idx
-                        dialog.dismiss()
-                        onThemeChanged()
-                    }.first
-
-                    val presets = arrayOf("none", "waves", "aurora", "grid")
-                    val presetLabels = arrayOf("Limpo", "Ondas Ciano", "Aurora", "Grade Switch 2")
-                    val curPresetIdx = presets.indexOf(ProfileManager.getWallpaperPreset(context)).coerceAtLeast(0)
-                    currentRows += makeValueCycleRow(context, "Papel de Parede", "Fundo nativo desenhado em Canvas", presetLabels, curPresetIdx) { i ->
-                        ProfileManager.setWallpaperPreset(context, presets[i]); onWallpaperChanged()
-                    }.first
-
-                    currentRows += makeToggleRow(context, "Fundo Dinâmico", "Animação suave em 60fps", ProfileManager.isDynamicWallpaper(context)) {
-                        ProfileManager.setDynamicWallpaper(context, it); onWallpaperChanged()
+                0 -> { // Temas e Fundo (3 cards visuais BRANCO / CINZA / PRETO + chips de Plano de Fundo + Da Galeria)
+                    val themeRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        clipChildren = false; clipToPadding = false
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = px(context, 10f)
+                        }
                     }
-                    currentRows += makeActionRow(context, "Escolher Imagem da Galeria", "Usa foto própria como fundo da HOME", "Abrir ›") {
-                        ConsoleSoundManager.playSelect(); dialog.dismiss(); onPickWallpaperGallery()
+                    val themeDefs = listOf(
+                        Triple(0, "BRANCO", Color.parseColor("#ECECEF")),
+                        Triple(1, "CINZA", Color.parseColor("#2B2D33")),
+                        Triple(2, "PRETO", Color.parseColor("#000000"))
+                    )
+                    val curTheme = appSettings.appTheme.coerceIn(0, 2)
+                    themeDefs.forEachIndexed { i, (tId, label, swatchColor) ->
+                        val active = curTheme == tId
+                        val card = LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            setPadding(px(context, 10f), px(context, 10f), px(context, 10f), px(context, 10f))
+                            background = GradientDrawable().apply {
+                                setColor(p.surface)
+                                cornerRadius = px(context, 13f).toFloat()
+                                if (active) setStroke(px(context, 2.2f), p.accent)
+                            }
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (i < themeDefs.lastIndex) rightMargin = px(context, 8f)
+                            }
+                            setOnClickListener {
+                                if (appSettings.appTheme != tId) {
+                                    ConsoleSoundManager.playSelect()
+                                    appSettings.appTheme = tId
+                                    dialog.dismiss()
+                                    onThemeChanged()
+                                }
+                            }
+                        }
+                        val swatch = FrameLayout(context).apply {
+                            background = GradientDrawable().apply {
+                                setColor(swatchColor)
+                                cornerRadius = px(context, 7f).toFloat()
+                                setStroke(px(context, 1f), Color.argb(38, 128, 128, 128))
+                            }
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 34f)).apply {
+                                bottomMargin = px(context, 7f)
+                            }
+                        }
+                        if (active) {
+                            swatch.addView(TextView(context).apply {
+                                text = "✓"
+                                textSize = 11f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                                background = GradientDrawable().apply {
+                                    shape = GradientDrawable.OVAL
+                                    setColor(p.accent)
+                                }
+                                layoutParams = FrameLayout.LayoutParams(px(context, 20f), px(context, 20f), Gravity.CENTER)
+                            })
+                        }
+                        card.addView(swatch)
+                        card.addView(TextView(context).apply {
+                            text = label
+                            textSize = 12.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(p.text)
+                        })
+                        themeRow.addView(card)
+                    }
+                    rightCol.addView(themeRow)
+
+                    // Card Plano de Fundo com 5 chips + Da Galeria
+                    val wpCard = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(px(context, 14f), px(context, 12f), px(context, 14f), px(context, 12f))
+                        background = GradientDrawable().apply {
+                            setColor(p.surface)
+                            cornerRadius = px(context, 13f).toFloat()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = px(context, 8f)
+                            setMargins(px(context, 4f), 0, px(context, 4f), px(context, 8f))
+                        }
+                    }
+                    val wpHeader = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = px(context, 10f)
+                        }
+                    }
+                    wpHeader.addView(TextView(context).apply {
+                        text = "Plano de Fundo"
+                        textSize = 14.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.text)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    wpHeader.addView(TextView(context).apply {
+                        text = "Da Galeria"
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.accent)
+                        setPadding(px(context, 12f), px(context, 6f), px(context, 12f), px(context, 6f))
+                        background = GradientDrawable().apply {
+                            setColor(p.surface2)
+                            cornerRadius = px(context, 10f).toFloat()
+                        }
+                        setOnClickListener {
+                            ConsoleSoundManager.playSelect()
+                            dialog.dismiss()
+                            onPickWallpaperGallery()
+                        }
+                    })
+                    wpCard.addView(wpHeader)
+
+                    val presets = listOf(
+                        "none" to "Padrão",
+                        "waves" to "Ondas",
+                        "aurora" to "Aurora",
+                        "neon" to "Neon",
+                        "grid" to "Grade"
+                    )
+                    val curPreset = ProfileManager.getWallpaperPreset(context)
+                    val chipRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    presets.forEachIndexed { i, (key, label) ->
+                        val active = curPreset == key
+                        chipRow.addView(TextView(context).apply {
+                            text = label
+                            textSize = 12f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(if (active) Color.WHITE else p.text)
+                            setPadding(px(context, 12f), px(context, 6f), px(context, 12f), px(context, 6f))
+                            background = GradientDrawable().apply {
+                                setColor(if (active) p.accent else p.surface2)
+                                cornerRadius = px(context, 16f).toFloat()
+                            }
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                if (i < presets.lastIndex) rightMargin = px(context, 7f)
+                            }
+                            setOnClickListener {
+                                ConsoleSoundManager.playToggle(true)
+                                ProfileManager.setWallpaperPreset(context, key)
+                                onWallpaperChanged()
+                                renderSection()
+                            }
+                        })
+                    }
+                    wpCard.addView(chipRow)
+                    rightCol.addView(wpCard)
+
+                    currentRows += makeToggleRow(context, "Fundo Dinâmico", "Animação suave contínua no plano de fundo", ProfileManager.isDynamicWallpaper(context)) {
+                        ProfileManager.setDynamicWallpaper(context, it); onWallpaperChanged()
                     }
                     if (ProfileManager.hasCustomWallpaper(context)) {
                         currentRows += makeActionRow(context, "Remover Imagem da Galeria", "Voltar para o tema sólido", "Remover", Color.parseColor("#EF4444")) {
@@ -1007,11 +1148,14 @@ object ConsoleMenuOverlay {
                     }.first
                 }
                 2 -> { // Áudio
-                    currentRows += makeToggleRow(context, "Sons da Interface Switch 2", "Cliques, confirmação e transição", ConsoleSoundManager.enabled) {
+                    currentRows += makeToggleRow(context, "Sons de Navegação", "Cliques, confirmação e transição", ConsoleSoundManager.enabled) {
                         ConsoleSoundManager.setEnabled(context, it)
                     }
-                    currentRows += makeSliderRow(context, "Volume da Interface", "Ajuste de volume dos efeitos", (ConsoleSoundManager.volume * 100).toInt(), 0, 100, 10) {
+                    currentRows += makeSliderRow(context, "Volume dos Sons", "Ajuste de volume dos efeitos", (ConsoleSoundManager.volume * 100).toInt(), 0, 100, 10) {
                         ConsoleSoundManager.setVolume(context, it / 100f)
+                    }
+                    currentRows += makeActionRow(context, "Testar Som", "Toca o efeito de confirmação do console", "Reproduzir ›") {
+                        ConsoleSoundManager.playSelect()
                     }
                     currentRows += makeToggleRow(context, "Silenciar Jogos", "Desativa saída de áudio do emulador", emuSettings.isAudioOutputDisabled) {
                         emuSettings.isAudioOutputDisabled = it
@@ -1040,16 +1184,25 @@ object ConsoleMenuOverlay {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = px(context, 4f) }
             }
             val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 13f; strokeWidthDp = 2.7f; visibility = View.INVISIBLE }
-            val tv = TextView(context).apply {
-                text = label; textSize = 14f; setTypeface(null, Typeface.BOLD)
-                setPadding(px(context, 14f), px(context, 11f), px(context, 14f), px(context, 11f))
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(context, 12f), px(context, 11f), px(context, 14f), px(context, 11f))
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 4f))
                 }
                 setOnClickListener { secIdx = i; pane = 0; ConsoleSoundManager.playMove(); renderSection() }
             }
-            wrap.addView(ring); wrap.addView(tv); sidebar.addView(wrap)
-            sideRings += ring; sideTexts += tv
+            val bar = View(context).apply {
+                background = GradientDrawable().apply { setColor(p.accent); cornerRadius = px(context, 2f).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(px(context, 3.5f), px(context, 17f)).apply { rightMargin = px(context, 9f) }
+            }
+            val tv = TextView(context).apply {
+                text = label; textSize = 14f; setTypeface(null, Typeface.BOLD)
+            }
+            card.addView(bar); card.addView(tv)
+            wrap.addView(ring); wrap.addView(card); sidebar.addView(wrap)
+            sideRings += ring; sideTexts += tv; sideBars += bar; sideCards += card
         }
 
         dialog.setOnKeyListener { _, kc, ev ->
@@ -1303,11 +1456,53 @@ object ConsoleMenuOverlay {
         ) {}
 
         if (files.isEmpty()) {
-            body.addView(TextView(context).apply {
-                text = "Nenhuma captura ainda.\nUse o botão físico Captura / Share do controle (ou F12) para fotografar a tela."
-                textSize = 14f; setTextColor(p.muted); gravity = Gravity.CENTER
-                setPadding(px(context, 24f), px(context, 48f), px(context, 24f), px(context, 48f))
+            val emptyBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+            // Ícone vetorial limpo de câmera desenhado em Canvas (igual screenshot Álbum Switch 2)
+            emptyBox.addView(object : View(context) {
+                private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = 3f * resources.displayMetrics.density
+                    strokeCap = android.graphics.Paint.Cap.ROUND
+                    strokeJoin = android.graphics.Paint.Join.ROUND
+                    color = p.muted
+                }
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    val w = width.toFloat(); val h = height.toFloat()
+                    val pad = 5f * resources.displayMetrics.density
+                    val body = android.graphics.RectF(pad, h * 0.24f, w - pad, h - pad)
+                    val rad = 7f * resources.displayMetrics.density
+                    canvas.drawRoundRect(body, rad, rad, paint)
+                    val top = android.graphics.Path().apply {
+                        moveTo(w * 0.34f, h * 0.24f)
+                        lineTo(w * 0.40f, h * 0.12f)
+                        lineTo(w * 0.60f, h * 0.12f)
+                        lineTo(w * 0.66f, h * 0.24f)
+                    }
+                    canvas.drawPath(top, paint)
+                    canvas.drawCircle(w / 2f, body.centerY() + 1f * resources.displayMetrics.density, h * 0.19f, paint)
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(px(context, 48f), px(context, 42f)).apply { bottomMargin = px(context, 12f) }
             })
+            emptyBox.addView(TextView(context).apply {
+                text = "Nenhuma captura ainda"
+                textSize = 16.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(p.text)
+                gravity = Gravity.CENTER
+            })
+            emptyBox.addView(TextView(context).apply {
+                text = "Pressione Captura no controle para foto ou segure por 5s para vídeo de 1 min"
+                textSize = 12.5f
+                setTextColor(p.muted)
+                gravity = Gravity.CENTER
+                setPadding(px(context, 24f), px(context, 6f), px(context, 24f), 0)
+            })
+            body.addView(emptyBox)
             dialog.setOnKeyListener { _, kc, ev ->
                 if (ev.action == KeyEvent.ACTION_DOWN && (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_BACK)) {
                     ConsoleSoundManager.playBack(); dialog.dismiss(); true

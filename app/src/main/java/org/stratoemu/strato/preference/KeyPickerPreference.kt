@@ -14,17 +14,22 @@ import androidx.preference.Preference
 import com.google.android.material.snackbar.Snackbar
 import org.stratoemu.strato.KeyReader
 import org.stratoemu.strato.R
-import org.stratoemu.strato.settings.SettingsActivity
 import org.stratoemu.strato.di.getSettings
+import org.stratoemu.strato.settings.SettingsActivity
+import java.io.File
 
 class KeyPickerPreference @JvmOverloads constructor(context : Context, attrs : AttributeSet? = null, defStyleAttr : Int = androidx.preference.R.attr.preferenceStyle) : Preference(context, attrs, defStyleAttr) {
     private val documentPicker = (context as ComponentActivity).registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let { uri ->
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-            context.getSettings().refreshRequired = true
-
             val result = KeyReader.import(context, uri, KeyReader.KeyType.parse(key))
+            if (result == KeyReader.ImportResult.Success) {
+                context.getSettings().refreshRequired = true
+                try {
+                    val cache = File(context.filesDir.canonicalPath + "/roms.bin")
+                    if (cache.exists()) cache.delete()
+                } catch (_ : Exception) {}
+            }
             Snackbar.make((context as SettingsActivity).binding.root, resolveImportResultString(result), Snackbar.LENGTH_LONG).show()
         }
     }

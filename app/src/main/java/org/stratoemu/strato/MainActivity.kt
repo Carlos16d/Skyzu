@@ -240,7 +240,11 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         if (result == KeyReader.ImportResult.Success) {
             ConsoleSoundManager.playToggle(true)
-            Toast.makeText(this, "${keyType.fileName} importada com sucesso!", Toast.LENGTH_SHORT).show()
+            viewModel.invalidateCache()
+            if (appSettings.searchLocation.isNotEmpty()) {
+                loadRoms(false)
+            }
+            Toast.makeText(this, "${keyType.fileName} importada! Atualizando capas...", Toast.LENGTH_SHORT).show()
         } else {
             ConsoleSoundManager.playError()
             Toast.makeText(this, "Erro ao importar ${keyType.fileName}: $result", Toast.LENGTH_LONG).show()
@@ -257,7 +261,9 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         onLongClick = ::selectShowGameDialog,
         onSelected = ::selectConsoleItem,
         isSelectedProvider = { candidate ->
-            focusZone == FocusZone.GAMES && selectedGame?.key() == candidate.key()
+            focusZone == FocusZone.GAMES &&
+                selectedGame?.uri?.toString() == candidate.uri.toString() &&
+                selectedGame?.key() == candidate.key()
         }
     )
 
@@ -532,7 +538,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun selectConsoleItem(appItem : AppItem) {
         val items = adapter.currentItems
-        val idx = items.indexOfFirst { it is AppViewItem && it.item.key() == appItem.key() }
+        val targetId = appItem.uri.toString().ifBlank { appItem.key() }
+        val idx = items.indexOfFirst { it is AppViewItem && it.key() == targetId }
         if (idx >= 0) {
             selectCarouselPosition(idx)
         }
@@ -966,18 +973,31 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun populateAdapter() {
         val items = getCarouselItems()
         binding.consoleEmptyText.isVisible = false
-        adapter.setItems(items)
 
         val preferredPos = selectedGame?.let { sel ->
-            items.indexOfFirst { it is AppViewItem && it.item.key() == sel.key() }
+            val selId = sel.uri.toString().ifBlank { sel.key() }
+            items.indexOfFirst { it is AppViewItem && it.key() == selId }
         }?.takeIf { it >= 0 } ?: 0
 
         selectedGameIndex = preferredPos.coerceIn(0, (items.size - 1).coerceAtLeast(0))
         selectedGame = (items.getOrNull(selectedGameIndex) as? AppViewItem)?.item
-        updateHintLabels()
-        binding.consoleAppList.post {
-            if (items.isNotEmpty()) adapter.notifyItemChanged(selectedGameIndex)
+        binding.consoleSelectedTitle.text = selectedGame?.title ?: when (items.getOrNull(selectedGameIndex)) {
+            is ImportSlotViewItem -> "Importar"
+            is AllSoftwareCircleViewItem -> "Todos os Softwares e Grupos"
+            else -> ""
         }
+        updateHintLabels()
+
+        adapter.setOnFilterPublishedListener {
+            binding.consoleAppList.post {
+                val count = adapter.itemCount
+                if (count > 0) {
+                    val safeIdx = selectedGameIndex.coerceIn(0, count - 1)
+                    adapter.notifyItemChanged(safeIdx)
+                }
+            }
+        }
+        adapter.setItems(items)
     }
 
     override fun onStart() {

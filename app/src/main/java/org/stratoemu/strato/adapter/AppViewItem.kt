@@ -11,7 +11,6 @@ import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.databinding.AppItemAllSoftwareBinding
 import org.stratoemu.strato.databinding.AppItemImportSlotBinding
 import org.stratoemu.strato.databinding.AppItemSwitchDockBinding
-import org.stratoemu.strato.ui.Switch2FocusRingView
 import org.stratoemu.strato.utils.ConsoleSoundManager
 
 sealed class LayoutType(val builder: (parent: ViewGroup) -> ViewBinding) {
@@ -57,6 +56,11 @@ class AppViewItem(
     private val isSelectedProvider: (AppItem) -> Boolean = { false }
 ) : GenericListItem<ViewBinding>() {
 
+    private val hasIcon: Boolean = item.icon != null
+    private val iconWidth: Int = item.icon?.width ?: 0
+    private val iconHeight: Int = item.icon?.height ?: 0
+    private val initialSelected: Boolean = isSelectedProvider(item)
+
     override fun getViewBindingFactory() = LayoutBindingFactory(layoutType)
 
     override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
@@ -75,18 +79,18 @@ class AppViewItem(
 
         val ring = binding.selectionRing
         ring.isCircle = false
-        ring.cornerRadiusDp = 13f
-        ring.strokeWidthDp = 3.1f
+        ring.cornerRadiusDp = 12f
+        ring.strokeWidthDp = 2.8f
         ring.showWhiteInnerRim = true
         ring.visibility = if (selected) View.VISIBLE else View.INVISIBLE
 
-        val targetScale = if (selected) 1.045f else 1.0f
+        val targetScale = if (selected) 1.035f else 1.0f
         binding.itemCardContainer.animate().cancel()
         binding.itemCardContainer.animate()
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(155L)
-            .setInterpolator(OvershootInterpolator(1.35f))
+            .setDuration(150L)
+            .setInterpolator(OvershootInterpolator(1.25f))
             .start()
 
         binding.itemClickLayout.setOnClickListener {
@@ -106,13 +110,21 @@ class AppViewItem(
         }
     }
 
-    override fun key() = item.key()
+    override fun key() = item.uri.toString().ifBlank { item.key() }
 
     override fun areItemsTheSame(other: GenericListItem<ViewBinding>) =
         other is AppViewItem && key() == other.key()
 
     override fun areContentsTheSame(other: GenericListItem<ViewBinding>) =
-        other is AppViewItem && item == other.item && isSelectedProvider(item) == other.isSelectedProvider(other.item)
+        other is AppViewItem &&
+            item.title == other.item.title &&
+            item.version == other.item.version &&
+            item.titleId == other.item.titleId &&
+            item.loaderResult == other.item.loaderResult &&
+            hasIcon == other.hasIcon &&
+            iconWidth == other.iconWidth &&
+            iconHeight == other.iconHeight &&
+            initialSelected == other.initialSelected
 }
 
 /** Card cinza "Importar" exibido logo após o último jogo no carrossel Switch 2. */
@@ -127,19 +139,21 @@ class ImportSlotViewItem(
     private val onSelected: () -> Unit
 ) : GenericListItem<ViewBinding>() {
 
+    private val initialSelected: Boolean = isSelectedProvider()
+
     override fun getViewBindingFactory() = ImportSlotFactory
 
     override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
         val b = holder.binding as? AppItemImportSlotBinding ?: return
         val selected = isSelectedProvider()
         b.importFocusedLabel.isVisible = selected
-        b.importSelectionRing.cornerRadiusDp = 13f
-        b.importSelectionRing.strokeWidthDp = 3.1f
+        b.importSelectionRing.cornerRadiusDp = 12f
+        b.importSelectionRing.strokeWidthDp = 2.8f
         b.importSelectionRing.visibility = if (selected) View.VISIBLE else View.INVISIBLE
 
-        val s = if (selected) 1.045f else 1.0f
+        val s = if (selected) 1.035f else 1.0f
         b.importCardContainer.animate().cancel()
-        b.importCardContainer.animate().scaleX(s).scaleY(s).setDuration(155L).setInterpolator(OvershootInterpolator(1.35f)).start()
+        b.importCardContainer.animate().scaleX(s).scaleY(s).setDuration(150L).setInterpolator(OvershootInterpolator(1.25f)).start()
 
         b.importSlotRoot.setOnClickListener {
             if (isSelectedProvider()) {
@@ -154,7 +168,8 @@ class ImportSlotViewItem(
 
     override fun key() = "__skyzu_import_slot__"
     override fun areItemsTheSame(other: GenericListItem<ViewBinding>) = other is ImportSlotViewItem
-    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) = other is ImportSlotViewItem && isSelectedProvider() == other.isSelectedProvider()
+    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) =
+        other is ImportSlotViewItem && initialSelected == other.initialSelected
 }
 
 /** Botão circular "Todos os Softwares & Grupos" (4 quadrados) no fim do carrossel Switch 2. */
@@ -169,6 +184,8 @@ class AllSoftwareCircleViewItem(
     private val onSelected: () -> Unit
 ) : GenericListItem<ViewBinding>() {
 
+    private val initialSelected: Boolean = isSelectedProvider()
+
     override fun getViewBindingFactory() = AllSoftwareFactory
 
     override fun bind(holder: GenericViewHolder<ViewBinding>, position: Int) {
@@ -176,13 +193,13 @@ class AllSoftwareCircleViewItem(
         val selected = isSelectedProvider()
         b.allSwFocusedLabel.isVisible = selected
         b.allSwRing.isCircle = true
-        b.allSwRing.strokeWidthDp = 3f
+        b.allSwRing.strokeWidthDp = 2.8f
         b.allSwRing.showWhiteInnerRim = false
         b.allSwRing.visibility = if (selected) View.VISIBLE else View.INVISIBLE
 
-        val s = if (selected) 1.08f else 1.0f
+        val s = if (selected) 1.06f else 1.0f
         b.allSwContainer.animate().cancel()
-        b.allSwContainer.animate().scaleX(s).scaleY(s).setDuration(155L).setInterpolator(OvershootInterpolator(1.4f)).start()
+        b.allSwContainer.animate().scaleX(s).scaleY(s).setDuration(150L).setInterpolator(OvershootInterpolator(1.35f)).start()
 
         b.allSwRoot.setOnClickListener {
             if (isSelectedProvider()) {
@@ -197,5 +214,6 @@ class AllSoftwareCircleViewItem(
 
     override fun key() = "__skyzu_all_software__"
     override fun areItemsTheSame(other: GenericListItem<ViewBinding>) = other is AllSoftwareCircleViewItem
-    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) = other is AllSoftwareCircleViewItem && isSelectedProvider() == other.isSelectedProvider()
+    override fun areContentsTheSame(other: GenericListItem<ViewBinding>) =
+        other is AllSoftwareCircleViewItem && initialSelected == other.initialSelected
 }

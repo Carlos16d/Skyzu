@@ -61,13 +61,23 @@ extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_popul
 
         env->SetObjectField(thiz, applicationNameField, env->NewStringUTF(loader->nacp->GetApplicationName(language).c_str()));
         env->SetObjectField(thiz, applicationVersionField, env->NewStringUTF(loader->nacp->GetApplicationVersion().c_str()));
-        env->SetObjectField(thiz, applicationTitleIdField, env->NewStringUTF(loader->nacp->GetSaveDataOwnerId().c_str()));
+        std::string titleIdStr{loader->nacp->GetSaveDataOwnerId()};
+        if ((titleIdStr.empty() || titleIdStr == "0000000000000000") && loader->programId != 0) {
+            titleIdStr = fmt::format("{:016X}", loader->programId);
+        }
+        env->SetObjectField(thiz, applicationTitleIdField, env->NewStringUTF(titleIdStr.c_str()));
         env->SetObjectField(thiz, applicationAuthorField, env->NewStringUTF(loader->nacp->GetApplicationPublisher(language).c_str()));
 
-        auto icon{loader->GetIcon(language)};
-        jbyteArray iconByteArray{env->NewByteArray(static_cast<jsize>(icon.size()))};
-        env->SetByteArrayRegion(iconByteArray, 0, static_cast<jsize>(icon.size()), reinterpret_cast<const jbyte *>(icon.data()));
-        env->SetObjectField(thiz, rawIconField, iconByteArray);
+        try {
+            auto icon{loader->GetIcon(language)};
+            if (!icon.empty()) {
+                jbyteArray iconByteArray{env->NewByteArray(static_cast<jsize>(icon.size()))};
+                env->SetByteArrayRegion(iconByteArray, 0, static_cast<jsize>(icon.size()), reinterpret_cast<const jbyte *>(icon.data()));
+                env->SetObjectField(thiz, rawIconField, iconByteArray);
+            }
+        } catch (const std::exception &) {
+            // Keep metadata even if icon extraction fails
+        }
     }
 
     return static_cast<jint>(skyline::loader::LoaderResult::Success);
