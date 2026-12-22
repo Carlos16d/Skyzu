@@ -72,8 +72,8 @@ object Switch2GroupsOverlay {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(p.bg)
             setPadding(px(22f), px(12f), px(22f), px(8f))
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
 
         // Cabeçalho Switch 2: [L]    Jogos (N)   Grupos (M)    [R]
@@ -126,14 +126,14 @@ object Switch2GroupsOverlay {
 
         val contentScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         val contentHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(0, px(14f), 0, px(12f))
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(2f), px(12f), px(2f), px(14f))
         }
         contentScroll.addView(contentHost)
 

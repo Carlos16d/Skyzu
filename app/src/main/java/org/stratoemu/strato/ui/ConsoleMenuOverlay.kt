@@ -1,13 +1,21 @@
 package org.stratoemu.strato.ui
 
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -17,9 +25,6 @@ import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -28,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.stratoemu.strato.data.AppItem
 import org.stratoemu.strato.input.ControllerActivity
 import org.stratoemu.strato.input.onscreen.OnScreenEditActivity
@@ -42,11 +46,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 /**
  * Overlays fullscreen 100% nativos (Kotlin + Canvas + Views) estilo Nintendo Switch 2 para o Skyzu.
- * Zero WebView, zero Compose. 100% operável por controle (D-Pad, L/R, A, B, X, Y).
+ * Zero WebView, zero Compose. 100% operável por toque e controle (D-Pad, L/R, A, B, X, Y).
  */
 object ConsoleMenuOverlay {
 
@@ -61,11 +64,39 @@ object ConsoleMenuOverlay {
     private data class RemotePackage(
         val title: String,
         val subtitle: String,
-        val url: String,
-        val thumbUrl: String? = null
+        val url: String
     )
 
     private fun px(context: Context, dp: Float): Int = Switch2UiKit.px(context, dp)
+
+    private fun readBatteryPercent(context: Context): Int = try {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        if (level >= 0 && scale > 0) ((level * 100) / scale).coerceIn(0, 100) else 100
+    } catch (_: Exception) {
+        100
+    }
+
+    @Suppress("DEPRECATION")
+    private fun triggerTestVibration(context: Context) {
+        try {
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        VibrationEffect.createWaveform(longArrayOf(0, 45, 55, 75), intArrayOf(0, 160, 0, 230), -1)
+                    )
+                } else {
+                    vibrator.vibrate(longArrayOf(0, 45, 55, 75), -1)
+                }
+            }
+        } catch (_: Exception) {}
+    }
 
     private fun makeValueCycleRow(
         context: Context,
@@ -73,26 +104,29 @@ object ConsoleMenuOverlay {
         subtitle: String?,
         options: Array<String>,
         initialIndex: Int,
+        compactText: Boolean = false,
         onChanged: (Int) -> Unit
     ): Triple<FocusRow, () -> Unit, () -> Unit> {
         val p = Switch2UiKit.palette(context)
         var idx = initialIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
         val valueTv = TextView(context).apply {
-            text = "<  ${options.getOrElse(idx) { "" }}  >"
+            text = if (compactText) options.getOrElse(idx) { "" } else "<  ${options.getOrElse(idx) { "" }}  >"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(p.accent)
             gravity = Gravity.CENTER
-            setPadding(px(context, 10f), px(context, 5f), px(context, 10f), px(context, 5f))
-            background = GradientDrawable().apply {
-                setColor(p.surface2)
-                cornerRadius = px(context, 9f).toFloat()
+            if (!compactText) {
+                setPadding(px(context, 10f), px(context, 5f), px(context, 10f), px(context, 5f))
+                background = GradientDrawable().apply {
+                    setColor(p.surface2)
+                    cornerRadius = px(context, 9f).toFloat()
+                }
             }
         }
         fun step(delta: Int) {
             if (options.isEmpty()) return
             idx = (idx + delta + options.size) % options.size
-            valueTv.text = "<  ${options[idx]}  >"
+            valueTv.text = if (compactText) options[idx] else "<  ${options[idx]}  >"
             ConsoleSoundManager.playMove(if (delta > 0) 0.25f else -0.25f)
             onChanged(idx)
         }
@@ -106,35 +140,112 @@ object ConsoleMenuOverlay {
         title: String,
         subtitle: String?,
         initial: Boolean,
+        showStateLabel: Boolean = false,
         onChanged: (Boolean) -> Unit
     ): FocusRow {
+        val p = Switch2UiKit.palette(context)
         val tg = Switch2UiKit.Switch2ToggleView(context, initial)
+        val rightContainer: View
+        var stateTv: TextView? = null
+        if (showStateLabel) {
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            stateTv = TextView(context).apply {
+                text = if (initial) "Ligado" else "Desligado"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(if (initial) p.accent else p.muted)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { rightMargin = px(context, 10f) }
+            }
+            box.addView(stateTv)
+            box.addView(tg)
+            rightContainer = box
+        } else {
+            rightContainer = tg
+        }
         val act = {
             val next = !tg.isChecked
             tg.isChecked = next
+            stateTv?.text = if (next) "Ligado" else "Desligado"
+            stateTv?.setTextColor(if (next) p.accent else p.muted)
             ConsoleSoundManager.playToggle(next)
             onChanged(next)
         }
-        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, tg, act)
+        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, rightContainer, onClick = act)
         return FocusRow(ring, wrap, act, { if (tg.isChecked) act() }, { if (!tg.isChecked) act() })
     }
 
     private fun makeActionRow(
         context: Context,
         title: String,
-        subtitle: String?,
+        subtitle: String? = null,
         rightLabel: String = "Abrir ›",
         rightColor: Int? = null,
+        rightViewOverride: View? = null,
+        leftView: View? = null,
+        titleColor: Int? = null,
+        strokeColor: Int? = null,
         onClick: () -> Unit
     ): FocusRow {
         val p = Switch2UiKit.palette(context)
-        val badge = TextView(context).apply {
+        val right = rightViewOverride ?: TextView(context).apply {
             text = rightLabel
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(rightColor ?: p.accent)
         }
-        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, badge, onClick)
+        val (wrap, ring, _) = Switch2UiKit.makeRingRow(
+            context = context,
+            title = title,
+            subtitle = subtitle,
+            rightView = right,
+            leftView = leftView,
+            titleColor = titleColor,
+            strokeColor = strokeColor,
+            onClick = onClick
+        )
+        return FocusRow(ring, wrap, onClick)
+    }
+
+    private fun makePrimaryButtonRow(
+        context: Context,
+        label: String,
+        onClick: () -> Unit
+    ): FocusRow {
+        val p = Switch2UiKit.palette(context)
+        val ring = Switch2FocusRingView(context).apply {
+            cornerRadiusDp = 15f
+            strokeWidthDp = 2.8f
+            visibility = View.INVISIBLE
+        }
+        val btn = TextView(context).apply {
+            text = label
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(px(context, 16f), px(context, 13f), px(context, 16f), px(context, 13f))
+            background = GradientDrawable().apply {
+                setColor(p.accent)
+                cornerRadius = px(context, 13f).toFloat()
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(px(context, 4f), px(context, 3f), px(context, 4f), px(context, 3f)) }
+            setOnClickListener { onClick() }
+        }
+        val wrap = Switch2UiKit.RingFrameLayout(context, ring, btn).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(context, 4f); bottomMargin = px(context, 4f) }
+        }
         return FocusRow(ring, wrap, onClick)
     }
 
@@ -155,40 +266,128 @@ object ConsoleMenuOverlay {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val seek = SeekBar(context).apply {
-            max = (maxPct - minPct).coerceAtLeast(1)
-            progress = current - minPct
-            layoutParams = LinearLayout.LayoutParams(px(context, 118f), ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
         val valTv = TextView(context).apply {
             text = "$current$suffix"
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(p.accent)
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(px(context, 44f), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
-                current = minPct + prog
-                valTv.text = "$current$suffix"
-                if (fromUser) onChanged(current)
+        val slider = Switch2UiKit.Switch2SliderView(context, minPct, maxPct, current) { v ->
+            current = v
+            valTv.text = "$current$suffix"
+            onChanged(current)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(px(context, 136f), px(context, 28f)).apply {
+                rightMargin = px(context, 6f)
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-        rightBox.addView(seek)
+        }
+        rightBox.addView(slider)
         rightBox.addView(valTv)
 
         fun adjust(delta: Int) {
             current = (current + delta).coerceIn(minPct, maxPct)
-            seek.progress = current - minPct
+            slider.value = current
             valTv.text = "$current$suffix"
             ConsoleSoundManager.playMove(if (delta > 0) 0.2f else -0.2f)
             onChanged(current)
         }
         val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, rightBox) { adjust(step) }
         return FocusRow(ring, wrap, { adjust(step) }, { adjust(-step) }, { adjust(step) })
+    }
+
+    private fun makeSidebarTab(
+        context: Context,
+        label: String,
+        p: Switch2UiKit.Palette,
+        onClick: () -> Unit
+    ): Triple<Switch2UiKit.RingFrameLayout, LinearLayout, Pair<View, TextView>> {
+        val ring = Switch2FocusRingView(context).apply {
+            cornerRadiusDp = 14f
+            strokeWidthDp = 2.7f
+            visibility = View.INVISIBLE
+        }
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(context, 12f), px(context, 11f), px(context, 14f), px(context, 11f))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(px(context, 4f), px(context, 3f), px(context, 4f), px(context, 3f)) }
+            setOnClickListener { onClick() }
+        }
+        val bar = View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(p.accent)
+                cornerRadius = px(context, 2f).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(px(context, 3.5f), px(context, 17f)).apply {
+                rightMargin = px(context, 9f)
+            }
+        }
+        val tv = TextView(context).apply {
+            text = label
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.text)
+        }
+        card.addView(bar)
+        card.addView(tv)
+        val wrap = Switch2UiKit.RingFrameLayout(context, ring, card).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = px(context, 3f) }
+        }
+        return Triple(wrap, card, bar to tv)
+    }
+
+    private fun makeShadowPill(
+        context: Context,
+        p: Switch2UiKit.Palette,
+        initial: Boolean,
+        onToggle: (Boolean) -> Unit
+    ): Pair<LinearLayout, (Boolean) -> Unit> {
+        val pill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(context, 12f), px(context, 7f), px(context, 14f), px(context, 7f))
+            background = GradientDrawable().apply {
+                setColor(p.surface)
+                cornerRadius = px(context, 20f).toFloat()
+                setStroke(px(context, 1f), if (p.isDark) Color.argb(30, 255, 255, 255) else Color.argb(20, 0, 0, 0))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(context, 14f) }
+        }
+        pill.addView(Switch2UiKit.makeButtonCap(context, "Y", 19f, false))
+        val tv = TextView(context).apply {
+            text = if (initial) "Sombra: ON" else "Sombra: OFF"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.text)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = px(context, 8f) }
+        }
+        pill.addView(tv)
+        var state = initial
+        val refreshLabel: (Boolean) -> Unit = { v ->
+            state = v
+            tv.text = if (v) "Sombra: ON" else "Sombra: OFF"
+        }
+        pill.setOnClickListener {
+            val next = !state
+            refreshLabel(next)
+            ConsoleSoundManager.playToggle(next)
+            onToggle(next)
+        }
+        return pill to refreshLabel
     }
 
     private fun attachRowListKeys(
@@ -219,50 +418,53 @@ object ConsoleMenuOverlay {
         refresh()
     }
 
-    // ==================== 1. PERFIL DE <NOME> (Sidebar + Painel Direito Switch 2) ====================
-    fun showProfileScreen(context: Context, onPickGallery: () -> Unit, onProfileUpdated: () -> Unit) {
+    // ==================== 1. PERFIL DE <NOME> (Fiel ao Switch 2) ====================
+    fun showProfileScreen(
+        context: Context,
+        onPickGallery: () -> Unit,
+        onProfileUpdated: () -> Unit,
+        recentGames: List<AppItem> = emptyList(),
+        initialSection: Int = 0
+    ) {
         val activeAcc = ProfileManager.getActiveAccount(context)
-        val sections = listOf("Perfil", "Convites", "Amigos", "Editar Perfil")
-        var secIdx = 0
+        val sections = listOf("Perfil", "Convites", "Amigos", "Adicionar", "Editar Perfil")
+        var secIdx = initialSection.coerceIn(0, sections.lastIndex)
         var pane = 0 // 0 = sidebar, 1 = content
         var contentIdx = 0
 
         val (dialog, body, p) = Switch2UiKit.buildScaffold(
             context = context,
             title = "Perfil de ${activeAcc.name.uppercase()}",
-            leftHint = "▲/▼: Navegar • ◀/▶: Painel • L/R: Conta",
-            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null))
+            leftHint = "▲/▼: Abas • ▶/A: Entrar • L/R: Conta",
+            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null)),
+            headerAvatar = ProfileManager.getAvatarBitmap(context, activeAcc) to activeAcc.bgColor
         ) {}
 
         val split = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Sidebar esquerda
         val sidebar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(0, px(context, 4f), px(context, 12f), 0)
-            layoutParams = LinearLayout.LayoutParams(px(context, 196f), ViewGroup.LayoutParams.MATCH_PARENT)
+            clipChildren = true
+            clipToPadding = true
+            setPadding(0, px(context, 4f), px(context, 12f), px(context, 4f))
+            layoutParams = LinearLayout.LayoutParams(px(context, 188f), ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val sideRings = mutableListOf<Switch2FocusRingView>()
-        val sideBgs = mutableListOf<TextView>()
+        val sideWraps = mutableListOf<Switch2UiKit.RingFrameLayout>()
+        val sideCards = mutableListOf<LinearLayout>()
+        val sideBars = mutableListOf<View>()
+        val sideTexts = mutableListOf<TextView>()
 
-        // Painel direito rolável
-        val rightScroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            clipChildren = false
-            clipToPadding = false
-        }
+        val rightScroll = Switch2UiKit.makeScrollPane(context, weight = 1f)
         val rightCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(px(context, 6f), px(context, 4f), px(context, 6f), px(context, 12f))
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 8f), px(context, 6f), px(context, 6f), px(context, 14f))
         }
         rightScroll.addView(rightCol)
 
@@ -270,7 +472,7 @@ object ConsoleMenuOverlay {
         split.addView(View(context).apply {
             setBackgroundColor(p.divider)
             layoutParams = LinearLayout.LayoutParams(px(context, 1f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                rightMargin = px(context, 12f)
+                rightMargin = px(context, 8f)
             }
         })
         split.addView(rightScroll)
@@ -278,20 +480,50 @@ object ConsoleMenuOverlay {
 
         val contentRows = mutableListOf<FocusRow>()
 
+        fun reopen(section: Int = secIdx) {
+            onProfileUpdated()
+            dialog.dismiss()
+            showProfileScreen(context, onPickGallery, onProfileUpdated, recentGames, section)
+        }
+
         fun refreshFocus() {
-            sideRings.forEachIndexed { i, r ->
+            sideWraps.forEachIndexed { i, w ->
                 val isSelected = i == secIdx
-                r.visibility = if (pane == 0 && isSelected) View.VISIBLE else View.INVISIBLE
-                sideBgs[i].setTextColor(if (isSelected) p.accent else p.text)
-                sideBgs[i].background = GradientDrawable().apply {
+                w.ring.visibility = if (pane == 0 && isSelected) View.VISIBLE else View.INVISIBLE
+                sideBars[i].visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
+                sideTexts[i].setTextColor(if (isSelected) p.accent else p.text)
+                sideCards[i].background = GradientDrawable().apply {
                     setColor(if (isSelected) p.surface else Color.TRANSPARENT)
-                    cornerRadius = px(context, 11f).toFloat()
+                    cornerRadius = px(context, 12f).toFloat()
+                    if (isSelected) {
+                        setStroke(px(context, 1f), if (p.isDark) Color.argb(26, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+                    }
                 }
             }
             contentRows.forEachIndexed { i, r ->
                 r.ring.visibility = if (pane == 1 && i == contentIdx) View.VISIBLE else View.INVISIBLE
                 if (pane == 1 && i == contentIdx) r.view.parent?.requestChildFocus(r.view, r.view)
             }
+        }
+
+        fun makeAccountAvatarCircle(acc: ProfileManager.ProfileAccount, sizeDp: Float): MaterialCardView {
+            val card = MaterialCardView(context).apply {
+                radius = px(context, sizeDp / 2f).toFloat()
+                cardElevation = 0f
+                setCardBackgroundColor(acc.bgColor)
+                strokeWidth = px(context, 1.5f)
+                strokeColor = if (p.isDark) Color.argb(40, 255, 255, 255) else Color.argb(22, 0, 0, 0)
+            }
+            val img = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            ProfileManager.applyAccountAvatar(context, acc, img, card)
+            card.addView(img)
+            return card
         }
 
         fun renderSection() {
@@ -303,147 +535,343 @@ object ConsoleMenuOverlay {
             val friendCode = ProfileManager.getFriendCode(context)
 
             when (secIdx) {
-                0 -> { // Perfil
+                0 -> { // Perfil (fiel ao screenshot 22-36-26!)
                     val hero = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(px(context, 18f), px(context, 18f), px(context, 18f), px(context, 18f))
-                        background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(context, 16f).toFloat() }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = px(context, 12f)
+                        setPadding(px(context, 6f), px(context, 4f), px(context, 6f), px(context, 12f))
+                    }
+                    val avCard = makeAccountAvatarCircle(acc, 78f).apply {
+                        layoutParams = LinearLayout.LayoutParams(px(context, 78f), px(context, 78f)).apply {
+                            rightMargin = px(context, 18f)
                         }
                     }
-                    val avCard = MaterialCardView(context).apply {
-                        radius = px(context, 38f).toFloat()
-                        cardElevation = 0f
-                        strokeWidth = px(context, 2.5f)
-                        strokeColor = Color.WHITE
-                        layoutParams = LinearLayout.LayoutParams(px(context, 76f), px(context, 76f)).apply { rightMargin = px(context, 16f) }
-                    }
-                    val avImg = ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    }
-                    ProfileManager.applyAccountAvatar(context, acc, avImg, avCard)
-                    avCard.addView(avImg)
                     hero.addView(avCard)
 
                     val info = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                    info.addView(TextView(context).apply { text = acc.name; textSize = 20f; setTypeface(null, Typeface.BOLD); setTextColor(p.text) })
-                    info.addView(TextView(context).apply { text = "Código de Amigo: $friendCode"; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent); setPadding(0, px(context, 4f), 0, 0) })
-                    info.addView(TextView(context).apply { text = "${accounts.size} conta(s) no console • L/R para alternar"; textSize = 11.5f; setTextColor(p.muted); setPadding(0, px(context, 2f), 0, 0) })
+                    info.addView(TextView(context).apply {
+                        text = acc.name
+                        textSize = 23f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.text)
+                    })
+                    info.addView(TextView(context).apply {
+                        text = friendCode
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.muted)
+                        setPadding(0, px(context, 2f), 0, 0)
+                    })
                     hero.addView(info)
                     rightCol.addView(hero)
 
-                    val switchRow = makeActionRow(context, "Trocar Conta Ativa", "Atualmente: ${acc.name} (${accounts.indexOfFirst { it.id == acc.id } + 1}/${accounts.size})", "Trocar ›") {
-                        if (accounts.size > 1) {
-                            val next = accounts[(accounts.indexOfFirst { it.id == acc.id } + 1) % accounts.size]
-                            ProfileManager.setActiveAccount(context, next.id)
-                            ConsoleSoundManager.playMove(0.25f)
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
-                        } else {
-                            Toast.makeText(context, "Crie uma nova conta abaixo para alternar", Toast.LENGTH_SHORT).show()
+                    // Pílulas de troca rápida de conta + "+ Criar Conta" tracejado
+                    val pillScroll = HorizontalScrollView(context).apply {
+                        isHorizontalScrollBarEnabled = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = px(context, 14f) }
+                    }
+                    val pillRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(context, 2f), px(context, 2f), px(context, 4f), px(context, 2f))
+                    }
+                    accounts.forEach { a ->
+                        val isCur = a.id == acc.id
+                        val pill = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(px(context, 6f), px(context, 5f), px(context, 14f), px(context, 5f))
+                            background = GradientDrawable().apply {
+                                setColor(p.surface)
+                                cornerRadius = px(context, 22f).toFloat()
+                                setStroke(
+                                    px(context, if (isCur) 1.8f else 1f),
+                                    if (isCur) p.accent else if (p.isDark) Color.argb(30, 255, 255, 255) else Color.argb(24, 0, 0, 0)
+                                )
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { rightMargin = px(context, 10f) }
+                            setOnClickListener {
+                                if (!isCur) {
+                                    ProfileManager.setActiveAccount(context, a.id)
+                                    ConsoleSoundManager.playSelect()
+                                    reopen(0)
+                                }
+                            }
+                        }
+                        pill.addView(makeAccountAvatarCircle(a, 28f).apply {
+                            layoutParams = LinearLayout.LayoutParams(px(context, 28f), px(context, 28f)).apply {
+                                rightMargin = px(context, 8f)
+                            }
+                        })
+                        pill.addView(TextView(context).apply {
+                            text = a.name
+                            textSize = 13f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(if (isCur) p.accent else p.text)
+                        })
+                        pillRow.addView(pill)
+                    }
+                    // Botão tracejado "+ Criar Conta"
+                    val createPill = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(context, 14f), px(context, 9f), px(context, 16f), px(context, 9f))
+                        background = GradientDrawable().apply {
+                            setColor(Color.TRANSPARENT)
+                            cornerRadius = px(context, 22f).toFloat()
+                            setStroke(
+                                px(context, 1.3f),
+                                p.accent,
+                                px(context, 4f).toFloat(),
+                                px(context, 3f).toFloat()
+                            )
+                        }
+                        setOnClickListener {
+                            ConsoleSoundManager.playSelect()
+                            ConsoleKeyboardDialog.show(context, "", "Nome da Nova Conta") { newName ->
+                                ProfileManager.createAccount(context, newName)
+                                reopen(0)
+                            }
                         }
                     }
-                    contentRows += switchRow; rightCol.addView(switchRow.view)
+                    createPill.addView(TextView(context).apply {
+                        text = "+  Criar Conta"
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.accent)
+                    })
+                    pillRow.addView(createPill)
+                    pillScroll.addView(pillRow)
+                    rightCol.addView(pillScroll)
 
-                    val addRow = makeActionRow(context, "+ Criar Nova Conta", "Adiciona um novo perfil de jogador no Skyzu", "Criar ›") {
-                        ConsoleSoundManager.playSelect()
-                        ConsoleKeyboardDialog.show(context, "", "Nome da Nova Conta") { newName ->
-                            ProfileManager.createAccount(context, newName)
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
+                    // Divisória sutil + Jogos Recentes
+                    rightCol.addView(View(context).apply {
+                        setBackgroundColor(p.divider)
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f)).apply {
+                            bottomMargin = px(context, 12f)
+                        }
+                    })
+                    rightCol.addView(TextView(context).apply {
+                        text = "Jogos Recentes"
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(p.muted)
+                        setPadding(px(context, 4f), 0, 0, px(context, 10f))
+                    })
+
+                    if (recentGames.isEmpty()) {
+                        val emptyCard = LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(px(context, 16f), px(context, 16f), px(context, 16f), px(context, 16f))
+                            background = GradientDrawable().apply {
+                                setColor(p.surface)
+                                cornerRadius = px(context, 13f).toFloat()
+                                setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+                            }
+                        }
+                        emptyCard.addView(TextView(context).apply {
+                            text = "Nenhum jogo aberto ainda"
+                            textSize = 13.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(p.text)
+                        })
+                        emptyCard.addView(TextView(context).apply {
+                            text = "Seus jogos adicionados aparecerão aqui automaticamente."
+                            textSize = 12f
+                            setTextColor(p.muted)
+                            setPadding(0, px(context, 3f), 0, 0)
+                        })
+                        rightCol.addView(emptyCard)
+                    } else {
+                        recentGames.take(6).forEach { g ->
+                            val itemRow = LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(px(context, 4f), px(context, 7f), px(context, 4f), px(context, 7f))
+                            }
+                            val coverCard = MaterialCardView(context).apply {
+                                radius = px(context, 10f).toFloat()
+                                cardElevation = 0f
+                                setCardBackgroundColor(p.surface)
+                                layoutParams = LinearLayout.LayoutParams(px(context, 48f), px(context, 48f)).apply {
+                                    rightMargin = px(context, 14f)
+                                }
+                            }
+                            coverCard.addView(ImageView(context).apply {
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                setImageBitmap(g.bitmapIcon)
+                                layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            })
+                            itemRow.addView(coverCard)
+                            val colText = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                            colText.addView(TextView(context).apply {
+                                text = g.title
+                                textSize = 14f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(p.text)
+                                maxLines = 1
+                            })
+                            colText.addView(TextView(context).apply {
+                                text = g.version.ifBlank { "Instalado no console" }
+                                textSize = 12f
+                                setTextColor(p.muted)
+                            })
+                            itemRow.addView(colText)
+                            rightCol.addView(itemRow)
+                            rightCol.addView(View(context).apply {
+                                setBackgroundColor(p.divider)
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f))
+                            })
                         }
                     }
-                    contentRows += addRow; rightCol.addView(addRow.view)
 
-                    val editShortcut = makeActionRow(context, "Editar Perfil e Avatar", "Nome, 171 ícones, 12 cores e foto da galeria", "Editar ›") {
-                        secIdx = 3; pane = 1; ConsoleSoundManager.playSelect(); renderSection()
+                    // Ações rápidas navegáveis por D-Pad logo abaixo
+                    val editRow = makeActionRow(context, "Editar Perfil", "Avatar, cor de fundo e apelido", "Editar ›") {
+                        secIdx = 4; pane = 1; ConsoleSoundManager.playSelect(); renderSection()
                     }
-                    contentRows += editShortcut; rightCol.addView(editShortcut.view)
+                    editRow.view.layoutParams = (editRow.view.layoutParams as LinearLayout.LayoutParams).apply {
+                        topMargin = px(context, 10f)
+                    }
+                    contentRows += editRow; rightCol.addView(editRow.view)
                 }
                 1 -> { // Convites
                     val card = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(px(context, 22f), px(context, 24f), px(context, 22f), px(context, 24f))
-                        background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(context, 16f).toFloat() }
+                        setPadding(px(context, 20f), px(context, 22f), px(context, 20f), px(context, 22f))
+                        background = GradientDrawable().apply {
+                            setColor(p.surface)
+                            cornerRadius = px(context, 14f).toFloat()
+                            setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+                        }
                     }
-                    card.addView(TextView(context).apply { text = "Convites do Sistema"; textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text) })
-                    card.addView(TextView(context).apply { text = "Nenhum convite online pendente no momento.\nSeu código de amigo local: $friendCode"; textSize = 13f; setTextColor(p.muted); setPadding(0, px(context, 8f), 0, 0) })
+                    card.addView(TextView(context).apply {
+                        text = "Convites"
+                        textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
+                    })
+                    card.addView(TextView(context).apply {
+                        text = "Nenhum convite pendente no momento."
+                        textSize = 13f; setTextColor(p.muted); setPadding(0, px(context, 6f), 0, 0)
+                    })
                     rightCol.addView(card)
                 }
-                2 -> { // Amigos
-                    val card = LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(px(context, 22f), px(context, 24f), px(context, 22f), px(context, 24f))
-                        background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(context, 16f).toFloat() }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = px(context, 10f) }
-                    }
-                    card.addView(TextView(context).apply { text = "Perfis Locais do Console"; textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text) })
-                    card.addView(TextView(context).apply { text = "Cada conta salva nome, cor e avatar próprios no Skyzu."; textSize = 12.5f; setTextColor(p.muted); setPadding(0, px(context, 4f), 0, 0) })
-                    rightCol.addView(card)
-
+                2 -> { // Amigos / Contas Locais
                     accounts.forEach { a ->
                         val isCur = a.id == acc.id
-                        val r = makeActionRow(context, a.name, if (isCur) "Conta ativa" else "Toque ou aperte A para entrar", if (isCur) "Ativa ✓" else "Usar ›", if (isCur) Color.parseColor("#22C55E") else p.accent) {
-                            ProfileManager.setActiveAccount(context, a.id)
-                            ConsoleSoundManager.playSelect()
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
+                        val miniAv = makeAccountAvatarCircle(a, 34f).apply {
+                            layoutParams = LinearLayout.LayoutParams(px(context, 34f), px(context, 34f)).apply {
+                                rightMargin = px(context, 12f)
+                            }
+                        }
+                        val r = makeActionRow(
+                            context = context,
+                            title = a.name,
+                            subtitle = if (isCur) "Conta ativa" else "Alternar para esta conta",
+                            rightLabel = if (isCur) "Ativa ✓" else "Usar ›",
+                            rightColor = if (isCur) Color.parseColor("#16A34A") else p.accent,
+                            leftView = miniAv
+                        ) {
+                            if (!isCur) {
+                                ProfileManager.setActiveAccount(context, a.id)
+                                ConsoleSoundManager.playSelect()
+                                reopen(2)
+                            }
                         }
                         contentRows += r; rightCol.addView(r.view)
                     }
                 }
-                3 -> { // Editar Perfil
-                    val renameRow = makeActionRow(context, "Renomear Conta", "Nome atual: ${acc.name} (teclado Switch 2)", "Editar ›") {
+                3 -> { // Adicionar
+                    val codeRow = makeActionRow(context, "Seu Código de Amigo", friendCode, "Copiar ›") {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Código de Amigo", friendCode))
                         ConsoleSoundManager.playSelect()
-                        ConsoleKeyboardDialog.show(context, acc.name, "Nome do Perfil") { newName ->
+                        Toast.makeText(context, "Código copiado: $friendCode", Toast.LENGTH_SHORT).show()
+                    }
+                    contentRows += codeRow; rightCol.addView(codeRow.view)
+
+                    val addAccRow = makeActionRow(context, "Criar Nova Conta", "Adiciona outro perfil local ao console", "Criar ›") {
+                        ConsoleSoundManager.playSelect()
+                        ConsoleKeyboardDialog.show(context, "", "Nome da Nova Conta") { newName ->
+                            ProfileManager.createAccount(context, newName)
+                            reopen(0)
+                        }
+                    }
+                    contentRows += addAccRow; rightCol.addView(addAccRow.view)
+                }
+                4 -> { // Editar Perfil (fiel ao screenshot 22-36-35!)
+                    val miniAv = makeAccountAvatarCircle(acc, 34f).apply {
+                        layoutParams = LinearLayout.LayoutParams(px(context, 34f), px(context, 34f))
+                    }
+                    val editIconRow = makeActionRow(
+                        context = context,
+                        title = "Editar Ícone",
+                        rightViewOverride = miniAv
+                    ) {
+                        ConsoleSoundManager.playSelect()
+                        showEditIconScreen(context) { reopen(4) }
+                    }
+                    contentRows += editIconRow; rightCol.addView(editIconRow.view)
+
+                    val renameRow = makeActionRow(
+                        context = context,
+                        title = "Alterar Apelido",
+                        rightLabel = acc.name,
+                        rightColor = p.accent
+                    ) {
+                        ConsoleSoundManager.playSelect()
+                        ConsoleKeyboardDialog.show(context, acc.name, "Alterar Apelido") { newName ->
                             ProfileManager.setUserName(context, newName)
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
+                            reopen(4)
                         }
                     }
                     contentRows += renameRow; rightCol.addView(renameRow.view)
 
-                    val avRow = makeActionRow(context, "Galeria de Avatares (171)", "Escolha um ícone em assets/avatars/", "Abrir ›") {
-                        ConsoleSoundManager.playSelect()
-                        showAvatarPickerDialog(context) {
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
-                        }
-                    }
-                    contentRows += avRow; rightCol.addView(avRow.view)
-
-                    val colorRow = makeActionRow(context, "Cor de Fundo do Avatar (12)", "Paleta oficial Switch 2", "Escolher ›") {
-                        ConsoleSoundManager.playSelect()
-                        showAvatarColorDialog(context) {
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
-                        }
-                    }
-                    contentRows += colorRow; rightCol.addView(colorRow.view)
-
-                    val galRow = makeActionRow(context, "Escolher Foto da Galeria", "Importar imagem do aparelho", "Abrir ›") {
+                    val galRow = makeActionRow(
+                        context = context,
+                        title = "Foto da Galeria",
+                        rightLabel = "Escolher ›",
+                        rightColor = p.accent
+                    ) {
                         ConsoleSoundManager.playSelect()
                         dialog.dismiss()
                         onPickGallery()
                     }
                     contentRows += galRow; rightCol.addView(galRow.view)
 
+                    val newAccRow = makeActionRow(
+                        context = context,
+                        title = "Criar Nova Conta",
+                        rightLabel = "${accounts.size} conta(s)",
+                        rightColor = p.muted
+                    ) {
+                        ConsoleSoundManager.playSelect()
+                        ConsoleKeyboardDialog.show(context, "", "Nome da Nova Conta") { newName ->
+                            ProfileManager.createAccount(context, newName)
+                            reopen(4)
+                        }
+                    }
+                    contentRows += newAccRow; rightCol.addView(newAccRow.view)
+
                     if (accounts.size > 1) {
-                        val delRow = makeActionRow(context, "Excluir Esta Conta", "Remove '${acc.name}' da lista local", "Excluir", Color.parseColor("#EF4444")) {
+                        val delRow = makeActionRow(
+                            context = context,
+                            title = "Excluir Conta Atual",
+                            rightLabel = "Excluir ›",
+                            rightColor = Color.parseColor("#E11D48"),
+                            titleColor = Color.parseColor("#E11D48"),
+                            strokeColor = Color.argb(95, 225, 29, 72)
+                        ) {
                             ProfileManager.deleteAccount(context, acc.id)
                             ConsoleSoundManager.playBack()
-                            onProfileUpdated()
-                            dialog.dismiss()
-                            showProfileScreen(context, onPickGallery, onProfileUpdated)
+                            reopen(0)
                         }
                         contentRows += delRow; rightCol.addView(delRow.view)
                     }
@@ -453,27 +881,11 @@ object ConsoleMenuOverlay {
         }
 
         sections.forEachIndexed { i, label ->
-            val wrap = FrameLayout(context).apply {
-                clipChildren = false; clipToPadding = false
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = px(context, 4f)
-                }
+            val (wrap, card, pair) = makeSidebarTab(context, label, p) {
+                secIdx = i; pane = 0; ConsoleSoundManager.playMove(); renderSection()
             }
-            val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 13f; strokeWidthDp = 2.7f; visibility = View.INVISIBLE }
-            val tv = TextView(context).apply {
-                text = label
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(px(context, 14f), px(context, 11f), px(context, 14f), px(context, 11f))
-                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 4f))
-                }
-                setOnClickListener {
-                    secIdx = i; pane = 0; ConsoleSoundManager.playMove(); renderSection()
-                }
-            }
-            wrap.addView(ring); wrap.addView(tv); sidebar.addView(wrap)
-            sideRings += ring; sideBgs += tv
+            sidebar.addView(wrap)
+            sideWraps += wrap; sideCards += card; sideBars += pair.first; sideTexts += pair.second
         }
 
         dialog.setOnKeyListener { _, kc, ev ->
@@ -486,9 +898,7 @@ object ConsoleMenuOverlay {
                         val step = if (kc == KeyEvent.KEYCODE_BUTTON_R1) 1 else -1
                         ProfileManager.setActiveAccount(context, accs[(cur + step + accs.size) % accs.size].id)
                         ConsoleSoundManager.playMove(if (step > 0) 0.3f else -0.3f)
-                        onProfileUpdated()
-                        dialog.dismiss()
-                        showProfileScreen(context, onPickGallery, onProfileUpdated)
+                        reopen(secIdx)
                     }
                     true
                 }
@@ -528,17 +938,161 @@ object ConsoleMenuOverlay {
         dialog.show()
     }
 
-    private fun showAvatarPickerDialog(context: Context, onDone: () -> Unit) {
-        val avatars = ProfileManager.listAssetAvatars(context)
+    // ==================== 1b. EDITAR ÍCONE (Prévia Grande + Personagem + Cor + Sombra + OK) ====================
+    private fun showEditIconScreen(context: Context, onDone: () -> Unit) {
+        val acc = ProfileManager.getActiveAccount(context)
+        var shadowOn = ProfileManager.isAvatarShadowEnabled(context)
+
         val (dialog, body, p) = Switch2UiKit.buildScaffold(
-            context, "Galeria de Avatares (${avatars.size})", "D-Pad: Navegar",
-            listOf(Triple("B", "Voltar", null), Triple("A", "Escolher", null))
+            context = context,
+            title = "Editar Ícone",
+            leftHint = "D-Pad: Escolher",
+            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null)),
+            headerAvatar = ProfileManager.getAvatarBitmap(context, acc) to acc.bgColor
+        ) { onDone() }
+
+        val split = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // Lado esquerdo: grande círculo de prévia + pílula Y Sombra: ON/OFF
+        val leftPane = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f)
+        }
+        val previewCard = MaterialCardView(context).apply {
+            radius = px(context, 70f).toFloat()
+            setCardBackgroundColor(acc.bgColor)
+            strokeWidth = 0
+            layoutParams = LinearLayout.LayoutParams(px(context, 140f), px(context, 140f))
+        }
+        val previewImg = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        ProfileManager.applyAccountAvatar(context, acc, previewImg, previewCard)
+        ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+        previewCard.addView(previewImg)
+        leftPane.addView(previewCard)
+
+        val (shadowPill, setShadowLabel) = makeShadowPill(context, p, shadowOn) { next ->
+            shadowOn = next
+            ProfileManager.setAvatarShadowEnabled(context, next)
+            ProfileManager.applyAvatarShadow(context, previewCard, next)
+        }
+        leftPane.addView(shadowPill)
+
+        // Lado direito: Personagem, Cor de Fundo, botão azul OK
+        val rightPane = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(context, 18f), 0, px(context, 6f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f)
+        }
+        val miniAv = MaterialCardView(context).apply {
+            radius = px(context, 18f).toFloat()
+            cardElevation = 0f
+            setCardBackgroundColor(acc.bgColor)
+            layoutParams = LinearLayout.LayoutParams(px(context, 36f), px(context, 36f))
+        }
+        miniAv.addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            ProfileManager.getAvatarBitmap(context, acc)?.let { setImageBitmap(it) }
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        })
+
+        val swatchPreview = View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(acc.bgColor)
+                cornerRadius = px(context, 7f).toFloat()
+                setStroke(px(context, 1f), Color.argb(38, 0, 0, 0))
+            }
+            layoutParams = LinearLayout.LayoutParams(px(context, 32f), px(context, 32f))
+        }
+
+        val rows = listOf(
+            makeActionRow(context, "Personagem", rightViewOverride = miniAv) {
+                ConsoleSoundManager.playSelect()
+                showAvatarPickerDialog(context) {
+                    dialog.dismiss()
+                    showEditIconScreen(context, onDone)
+                }
+            },
+            makeActionRow(context, "Cor de Fundo", rightViewOverride = swatchPreview) {
+                ConsoleSoundManager.playSelect()
+                showAvatarColorDialog(context) {
+                    dialog.dismiss()
+                    showEditIconScreen(context, onDone)
+                }
+            },
+            makePrimaryButtonRow(context, "OK") {
+                ConsoleSoundManager.playSelect()
+                dialog.dismiss()
+                onDone()
+            }
+        )
+        rows.forEach { rightPane.addView(it.view) }
+
+        split.addView(leftPane)
+        split.addView(rightPane)
+        body.addView(split)
+
+        var idx = 0
+        fun refresh() { rows.forEachIndexed { i, r -> r.ring.visibility = if (i == idx) View.VISIBLE else View.INVISIBLE } }
+        dialog.setOnKeyListener { _, kc, ev ->
+            if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (kc) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + 1) % rows.size; ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - 1 + rows.size) % rows.size; ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> {
+                    shadowOn = !shadowOn
+                    ProfileManager.setAvatarShadowEnabled(context, shadowOn)
+                    setShadowLabel(shadowOn)
+                    ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+                    ConsoleSoundManager.playToggle(shadowOn)
+                    true
+                }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { rows[idx].action(); true }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { ConsoleSoundManager.playBack(); dialog.dismiss(); onDone(); true }
+                else -> false
+            }
+        }
+        refresh()
+        dialog.show()
+    }
+
+    // ==================== 1c. PERSONAGEM (Two-Pane com Prévia Ao Vivo — Fiel ao Switch 2) ====================
+    private fun showAvatarPickerDialog(context: Context, onDone: () -> Unit) {
+        val acc = ProfileManager.getActiveAccount(context)
+        val avatars = ProfileManager.listAssetAvatars(context)
+        var shadowOn = ProfileManager.isAvatarShadowEnabled(context)
+
+        val (dialog, body, p) = Switch2UiKit.buildScaffold(
+            context = context,
+            title = "Personagem",
+            leftHint = "D-Pad: Escolher",
+            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null)),
+            headerAvatar = ProfileManager.getAvatarBitmap(context, acc) to acc.bgColor
         ) {}
+
         if (avatars.isEmpty()) {
-            body.addView(TextView(context).apply {
-                text = "Copie os PNGs para app/src/main/assets/avatars/ para exibir a galeria."
-                textSize = 14f; setTextColor(p.muted); setPadding(px(context, 12f), px(context, 24f), px(context, 12f), px(context, 24f))
+            val emptyBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+            emptyBox.addView(TextView(context).apply {
+                text = "Nenhum personagem disponível neste pacote"
+                textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
             })
+            emptyBox.addView(TextView(context).apply {
+                text = "Você ainda pode escolher uma foto da sua galeria."
+                textSize = 12.5f; setTextColor(p.muted); setPadding(0, px(context, 6f), 0, 0)
+            })
+            body.addView(emptyBox)
             dialog.setOnKeyListener { _, kc, ev ->
                 if (ev.action == KeyEvent.ACTION_DOWN && (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_BACK)) {
                     ConsoleSoundManager.playBack(); dialog.dismiss(); true
@@ -547,51 +1101,144 @@ object ConsoleMenuOverlay {
             dialog.show()
             return
         }
-        val scroll = ScrollView(context).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
-        val grid = GridLayout(context).apply { columnCount = 7; clipChildren = false; clipToPadding = false; setPadding(px(context, 4f), px(context, 6f), px(context, 4f), px(context, 12f)) }
+
+        val split = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // Prévia grande à esquerda
+        val leftPane = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(px(context, 224f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                rightMargin = px(context, 12f)
+            }
+        }
+        val previewCard = MaterialCardView(context).apply {
+            radius = px(context, 68f).toFloat()
+            setCardBackgroundColor(acc.bgColor)
+            strokeWidth = 0
+            layoutParams = LinearLayout.LayoutParams(px(context, 136f), px(context, 136f))
+        }
+        val previewImg = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        ProfileManager.applyAccountAvatar(context, acc, previewImg, previewCard)
+        ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+        previewCard.addView(previewImg)
+        leftPane.addView(previewCard)
+
+        val (shadowPill, setShadowLabel) = makeShadowPill(context, p, shadowOn) { next ->
+            shadowOn = next
+            ProfileManager.setAvatarShadowEnabled(context, next)
+            ProfileManager.applyAvatarShadow(context, previewCard, next)
+        }
+        leftPane.addView(shadowPill)
+
+        // Grade 6 colunas recortada à direita
+        val cols = 6
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 1f)
+        val grid = GridLayout(context).apply {
+            columnCount = cols
+            setPadding(px(context, 4f), px(context, 8f), px(context, 6f), px(context, 14f))
+        }
+
+        val bitmapCache = HashMap<String, Bitmap?>()
         val rings = mutableListOf<Switch2FocusRingView>()
         val wraps = mutableListOf<FrameLayout>()
-        var idx = 0
+        var idx = avatars.indexOf(acc.avatarAsset).coerceAtLeast(0)
+
         fun refresh() {
+            val file = avatars[idx]
+            val bmp = bitmapCache.getOrPut(file) { ProfileManager.loadAssetAvatar(context, file) }
+            if (bmp != null) previewImg.setImageBitmap(bmp)
             rings.forEachIndexed { i, r ->
                 r.visibility = if (i == idx) View.VISIBLE else View.INVISIBLE
                 if (i == idx) wraps[i].parent?.requestChildFocus(wraps[i], wraps[i])
             }
         }
+
         avatars.forEachIndexed { i, file ->
+            val bmp = bitmapCache.getOrPut(file) { ProfileManager.loadAssetAvatar(context, file) }
             val wrap = FrameLayout(context).apply {
-                clipChildren = false; clipToPadding = false
                 layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0; height = px(context, 68f); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(px(context, 3f), px(context, 3f), px(context, 3f), px(context, 3f))
+                    width = 0
+                    height = px(context, 72f)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(px(context, 2f), px(context, 3f), px(context, 2f), px(context, 3f))
                 }
             }
-            val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 34f; isCircle = true; strokeWidthDp = 2.6f; visibility = View.INVISIBLE }
-            val img = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(ProfileManager.loadAssetAvatar(context, file))
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ProfileManager.getAvatarBgColor(context)) }
-                layoutParams = FrameLayout.LayoutParams(px(context, 56f), px(context, 56f), Gravity.CENTER)
+            val tile = MaterialCardView(context).apply {
+                radius = px(context, 11f).toFloat()
+                cardElevation = 0f
+                setCardBackgroundColor(if (p.isDark) p.surface else Color.parseColor("#E3E5EA"))
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(px(context, 3.5f), px(context, 3.5f), px(context, 3.5f), px(context, 3.5f)) }
                 setOnClickListener {
+                    idx = i
+                    refresh()
                     ProfileManager.setAssetAvatar(context, file)
                     ConsoleSoundManager.playSelect()
                     dialog.dismiss()
                     onDone()
                 }
             }
-            wrap.addView(ring); wrap.addView(img); grid.addView(wrap)
-            rings += ring; wraps += wrap
+            tile.addView(ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                if (bmp != null) setImageBitmap(bmp)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            })
+            val ring = Switch2FocusRingView(context).apply {
+                cornerRadiusDp = 13f
+                strokeWidthDp = 2.8f
+                visibility = View.INVISIBLE
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            wrap.addView(tile)
+            wrap.addView(ring)
+            grid.addView(wrap)
+            rings += ring
+            wraps += wrap
         }
-        scroll.addView(grid); body.addView(scroll)
+
+        scroll.addView(grid)
+        split.addView(leftPane)
+        split.addView(scroll)
+        body.addView(split)
+
         dialog.setOnKeyListener { _, kc, ev ->
             if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             when (kc) {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { idx = (idx + 1) % avatars.size; ConsoleSoundManager.playMove(0.2f); refresh(); true }
                 KeyEvent.KEYCODE_DPAD_LEFT -> { idx = (idx - 1 + avatars.size) % avatars.size; ConsoleSoundManager.playMove(-0.2f); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + 7).coerceAtMost(avatars.lastIndex); ConsoleSoundManager.playMove(); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - 7).coerceAtLeast(0); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + cols).coerceAtMost(avatars.lastIndex); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - cols).coerceAtLeast(0); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> {
+                    shadowOn = !shadowOn
+                    ProfileManager.setAvatarShadowEnabled(context, shadowOn)
+                    setShadowLabel(shadowOn)
+                    ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+                    ConsoleSoundManager.playToggle(shadowOn)
+                    true
+                }
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    ProfileManager.setAssetAvatar(context, avatars[idx]); ConsoleSoundManager.playSelect(); dialog.dismiss(); onDone(); true
+                    ProfileManager.setAssetAvatar(context, avatars[idx])
+                    ConsoleSoundManager.playSelect()
+                    dialog.dismiss()
+                    onDone()
+                    true
                 }
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { ConsoleSoundManager.playBack(); dialog.dismiss(); true }
                 else -> false
@@ -601,45 +1248,149 @@ object ConsoleMenuOverlay {
         dialog.show()
     }
 
+    // ==================== 1d. COR DE FUNDO (Two-Pane + Grade 48 Cores Switch 2 — Fiel ao Screenshot 22-37-09!) ====================
     private fun showAvatarColorDialog(context: Context, onDone: () -> Unit) {
+        val acc = ProfileManager.getActiveAccount(context)
         val colors = ProfileManager.avatarBgColors
-        val (dialog, body, _) = Switch2UiKit.buildScaffold(
-            context, "Cor de Fundo do Avatar (12)", "D-Pad: Escolher",
-            listOf(Triple("B", "Voltar", null), Triple("A", "Aplicar", null))
+        var shadowOn = ProfileManager.isAvatarShadowEnabled(context)
+
+        val (dialog, body, p) = Switch2UiKit.buildScaffold(
+            context = context,
+            title = "Cor de Fundo",
+            leftHint = "D-Pad: Escolher",
+            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null)),
+            headerAvatar = ProfileManager.getAvatarBitmap(context, acc) to acc.bgColor
         ) {}
-        val grid = GridLayout(context).apply {
-            columnCount = 6; clipChildren = false; clipToPadding = false
-            setPadding(px(context, 12f), px(context, 24f), px(context, 12f), px(context, 16f))
+
+        val split = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+
+        // Lado esquerdo: prévia circular grande + pílula Y Sombra: ON/OFF
+        val leftPane = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(px(context, 224f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                rightMargin = px(context, 12f)
+            }
+        }
+        val previewCard = MaterialCardView(context).apply {
+            radius = px(context, 68f).toFloat()
+            setCardBackgroundColor(acc.bgColor)
+            strokeWidth = 0
+            layoutParams = LinearLayout.LayoutParams(px(context, 136f), px(context, 136f))
+        }
+        val previewImg = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        ProfileManager.applyAccountAvatar(context, acc, previewImg, previewCard)
+        ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+        previewCard.addView(previewImg)
+        leftPane.addView(previewCard)
+
+        val (shadowPill, setShadowLabel) = makeShadowPill(context, p, shadowOn) { next ->
+            shadowOn = next
+            ProfileManager.setAvatarShadowEnabled(context, next)
+            ProfileManager.applyAvatarShadow(context, previewCard, next)
+        }
+        leftPane.addView(shadowPill)
+
+        // Grade 6 colunas com 48 quadrados arredondados (igual screenshot!)
+        val cols = 6
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 1f)
+        val grid = GridLayout(context).apply {
+            columnCount = cols
+            setPadding(px(context, 4f), px(context, 8f), px(context, 8f), px(context, 14f))
+        }
+
         val rings = mutableListOf<Switch2FocusRingView>()
-        var idx = colors.indexOf(ProfileManager.getAvatarBgColor(context)).coerceAtLeast(0)
-        fun refresh() { rings.forEachIndexed { i, r -> r.visibility = if (i == idx) View.VISIBLE else View.INVISIBLE } }
+        val wraps = mutableListOf<FrameLayout>()
+        var idx = colors.indexOf(acc.bgColor).coerceAtLeast(0)
+
+        fun refresh() {
+            previewCard.setCardBackgroundColor(colors[idx])
+            rings.forEachIndexed { i, r ->
+                r.visibility = if (i == idx) View.VISIBLE else View.INVISIBLE
+                if (i == idx) wraps[i].parent?.requestChildFocus(wraps[i], wraps[i])
+            }
+        }
+
         colors.forEachIndexed { i, col ->
             val wrap = FrameLayout(context).apply {
-                clipChildren = false; clipToPadding = false
                 layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0; height = px(context, 78f); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(px(context, 6f), px(context, 6f), px(context, 6f), px(context, 6f))
+                    width = 0
+                    height = px(context, 70f)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(px(context, 2f), px(context, 2f), px(context, 2f), px(context, 2f))
                 }
             }
-            val ring = Switch2FocusRingView(context).apply { isCircle = true; strokeWidthDp = 3f; visibility = View.INVISIBLE }
-            val dot = View(context).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col); setStroke(px(context, 2f), Color.WHITE) }
-                layoutParams = FrameLayout.LayoutParams(px(context, 60f), px(context, 60f), Gravity.CENTER)
-                setOnClickListener { ProfileManager.setAvatarBgColor(context, col); ConsoleSoundManager.playSelect(); dialog.dismiss(); onDone() }
+            val swatch = View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(col)
+                    cornerRadius = px(context, 8f).toFloat()
+                    if (col == Color.WHITE || col == Color.parseColor("#18191F")) {
+                        setStroke(px(context, 1f), if (p.isDark) Color.argb(65, 255, 255, 255) else Color.argb(35, 0, 0, 0))
+                    }
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(px(context, 3.5f), px(context, 3.5f), px(context, 3.5f), px(context, 3.5f)) }
+                setOnClickListener {
+                    idx = i
+                    refresh()
+                    ProfileManager.setAvatarBgColor(context, col)
+                    ConsoleSoundManager.playSelect()
+                    dialog.dismiss()
+                    onDone()
+                }
             }
-            wrap.addView(ring); wrap.addView(dot); grid.addView(wrap); rings += ring
+            val ring = Switch2FocusRingView(context).apply {
+                cornerRadiusDp = 10f
+                strokeWidthDp = 2.9f
+                visibility = View.INVISIBLE
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            wrap.addView(swatch)
+            wrap.addView(ring)
+            grid.addView(wrap)
+            rings += ring
+            wraps += wrap
         }
-        body.addView(grid)
+
+        scroll.addView(grid)
+        split.addView(leftPane)
+        split.addView(scroll)
+        body.addView(split)
+
         dialog.setOnKeyListener { _, kc, ev ->
             if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             when (kc) {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { idx = (idx + 1) % colors.size; ConsoleSoundManager.playMove(0.2f); refresh(); true }
                 KeyEvent.KEYCODE_DPAD_LEFT -> { idx = (idx - 1 + colors.size) % colors.size; ConsoleSoundManager.playMove(-0.2f); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + 6).coerceAtMost(colors.lastIndex); ConsoleSoundManager.playMove(); refresh(); true }
-                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - 6).coerceAtLeast(0); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + cols).coerceAtMost(colors.lastIndex); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - cols).coerceAtLeast(0); ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> {
+                    shadowOn = !shadowOn
+                    ProfileManager.setAvatarShadowEnabled(context, shadowOn)
+                    setShadowLabel(shadowOn)
+                    ProfileManager.applyAvatarShadow(context, previewCard, shadowOn)
+                    ConsoleSoundManager.playToggle(shadowOn)
+                    true
+                }
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    ProfileManager.setAvatarBgColor(context, colors[idx]); ConsoleSoundManager.playSelect(); dialog.dismiss(); onDone(); true
+                    ProfileManager.setAvatarBgColor(context, colors[idx])
+                    ConsoleSoundManager.playSelect()
+                    dialog.dismiss()
+                    onDone()
+                    true
                 }
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { ConsoleSoundManager.playBack(); dialog.dismiss(); true }
                 else -> false
@@ -649,150 +1400,264 @@ object ConsoleMenuOverlay {
         dialog.show()
     }
 
-    // ==================== 2. CONTROLES SWITCH 2 (Arte Canvas Pro 2 / Joy-Con E / Joy-Con D + Zonas Mortas) ====================
+    // ==================== 2. CONTROLES E JOY-CON 2 (Fiel ao Screenshot 22-30-25!) ====================
     fun showControllersScreen(context: Context) {
         val appSettings = AppSettings(context)
-        val modes = listOf("Pro 2", "Joy-Con E", "Joy-Con D")
+        val tabNames = listOf("Pro 2", "Joy-Con E", "Joy-Con D")
+        val fullNames = arrayOf("Pro Controle 2", "Joy-Con 2 (E)", "Joy-Con 2 (D)")
+        val subDescs = arrayOf(
+            "Botões Pro + GL / GR + C + Captura",
+            "Trilho Magnético + SL / SR + Captura",
+            "Trilho Magnético + SL / SR + HOME + C"
+        )
         val artModes = listOf(
             Switch2ControllerArtView.Mode.PRO_2,
             Switch2ControllerArtView.Mode.JOYCON_L,
             Switch2ControllerArtView.Mode.JOYCON_R
         )
         var modeIdx = ProfileManager.getControllerMode(context).coerceIn(0, 2)
+        val batteryPct = readBatteryPercent(context)
 
         val (dialog, body, p) = Switch2UiKit.buildScaffold(
             context = context,
-            title = "Controles",
-            leftHint = "L / R: Trocar Controle • ▲/▼: Opção • ◀/▶: Ajustar",
+            title = "Controles e Joy-Con 2",
+            leftHint = "L / R: Trocar Controle • A: Configurar",
             hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null))
         ) {}
 
         val split = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            clipChildren = false; clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Lado esquerdo: Abas L/R + Arte Canvas fiel do controle + Card modo portátil
+        // Lado esquerdo: 3 cards separados exatamente como no screenshot!
         val leftCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(px(context, 12f), px(context, 12f), px(context, 12f), px(context, 12f))
-            background = GradientDrawable().apply { setColor(p.surface); cornerRadius = px(context, 16f).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(px(context, 250f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f).apply {
                 rightMargin = px(context, 14f)
             }
         }
-        val tabRow = LinearLayout(context).apply {
+
+        // Card 1: Abas Pro 2 | Joy-Con E | Joy-Con D
+        val tabsCard = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = px(context, 8f)
+            setPadding(px(context, 5f), px(context, 5f), px(context, 5f), px(context, 5f))
+            background = GradientDrawable().apply {
+                setColor(p.surface)
+                cornerRadius = px(context, 14f).toFloat()
+                setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
             }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = px(context, 10f) }
         }
         val tabViews = mutableListOf<TextView>()
-        val mainArt = Switch2ControllerArtView(context).apply {
-            mode = artModes[modeIdx]
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+
+        // Card 2: Jogador 1 LEDs + Arte do Controle + Título + Subtítulo
+        val previewCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(context, 14f), px(context, 12f), px(context, 14f), px(context, 14f))
+            background = GradientDrawable().apply {
+                setColor(p.surface)
+                cornerRadius = px(context, 16f).toFloat()
+                setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                bottomMargin = px(context, 10f)
+            }
         }
-        val modeDesc = TextView(context).apply {
-            textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent); gravity = Gravity.CENTER
-            setPadding(0, px(context, 4f), 0, px(context, 6f))
-        }
-        val handheldBar = LinearLayout(context).apply {
+        val playerBadge = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(context, 10f), px(context, 6f), px(context, 10f), px(context, 6f))
-            background = GradientDrawable().apply { setColor(p.surface2); cornerRadius = px(context, 10f).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        handheldBar.addView(Switch2ControllerArtView(context).apply {
+        playerBadge.addView(TextView(context).apply {
+            text = "Jogador 1"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.muted)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = px(context, 7f) }
+        })
+        repeat(4) { i ->
+            playerBadge.addView(View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (i == 0) Color.parseColor("#22C55E") else if (p.isDark) Color.argb(65, 255, 255, 255) else Color.parseColor("#D1D5DB"))
+                    cornerRadius = px(context, 2f).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(px(context, 6f), px(context, 6f)).apply {
+                    rightMargin = px(context, 3f)
+                }
+            })
+        }
+        previewCard.addView(playerBadge)
+
+        val mainArt = Switch2ControllerArtView(context).apply {
+            mode = artModes[modeIdx]
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = px(context, 4f)
+                bottomMargin = px(context, 4f)
+            }
+        }
+        previewCard.addView(mainArt)
+
+        val ctrlTitle = TextView(context).apply {
+            textSize = 15.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.text)
+            gravity = Gravity.CENTER
+        }
+        val ctrlSub = TextView(context).apply {
+            textSize = 11.5f
+            setTextColor(p.muted)
+            gravity = Gravity.CENTER
+            setPadding(0, px(context, 2f), 0, 0)
+        }
+        previewCard.addView(ctrlTitle)
+        previewCard.addView(ctrlSub)
+
+        // Card 3: Mini console Switch 2 + Bateria REAL em verde
+        val consoleCard = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(context, 14f), px(context, 10f), px(context, 16f), px(context, 10f))
+            background = GradientDrawable().apply {
+                setColor(p.surface)
+                cornerRadius = px(context, 14f).toFloat()
+                setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        consoleCard.addView(Switch2ControllerArtView(context).apply {
             mode = Switch2ControllerArtView.Mode.HANDHELD
-            layoutParams = LinearLayout.LayoutParams(px(context, 52f), px(context, 24f)).apply { rightMargin = px(context, 8f) }
+            layoutParams = LinearLayout.LayoutParams(px(context, 62f), px(context, 26f))
         })
-        handheldBar.addView(TextView(context).apply {
-            text = "Modo Portátil • Conectado"
-            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
+        consoleCard.addView(TextView(context).apply {
+            text = "Console Switch 2"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.text)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        consoleCard.addView(TextView(context).apply {
+            text = "$batteryPct%"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (batteryPct <= 20) "#EF4444" else "#16A34A"))
+        })
+
+        // Lado direito: 6 linhas limpas dentro de ScrollView recortado
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 0.58f)
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 2f), px(context, 2f), px(context, 4f), px(context, 10f))
+        }
+        val rows = mutableListOf<FocusRow>()
+
+        val modeValTv = TextView(context).apply {
+            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent)
+        }
+        var mapTitleTv: TextView? = null
 
         fun updateModeTabs() {
             mainArt.mode = artModes[modeIdx]
             ProfileManager.setControllerMode(context, modeIdx)
-            modeDesc.text = when (modeIdx) {
-                0 -> "Pro Controle 2 • GL / GR + Captura"
-                1 -> "Joy-Con 2 (E) • SL / SR + Captura"
-                else -> "Joy-Con 2 (D) • SL / SR + HOME"
-            }
+            ctrlTitle.text = fullNames[modeIdx]
+            ctrlSub.text = subDescs[modeIdx]
+            modeValTv.text = fullNames[modeIdx]
+            mapTitleTv?.text = "Mapear Botões e Dead Zone (${fullNames[modeIdx]})"
             tabViews.forEachIndexed { i, tv ->
                 val act = i == modeIdx
                 tv.setTextColor(if (act) Color.WHITE else p.text)
                 tv.background = GradientDrawable().apply {
-                    setColor(if (act) p.accent else p.surface2)
+                    setColor(if (act) p.accent else Color.TRANSPARENT)
                     cornerRadius = px(context, 10f).toFloat()
                 }
             }
         }
 
-        modes.forEachIndexed { i, label ->
+        tabNames.forEachIndexed { i, label ->
             val tv = TextView(context).apply {
-                text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                setPadding(px(context, 6f), px(context, 6f), px(context, 6f), px(context, 6f))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i < 2) rightMargin = px(context, 4f)
-                }
+                text = label
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(px(context, 8f), px(context, 8f), px(context, 8f), px(context, 8f))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { modeIdx = i; ConsoleSoundManager.playMove(); updateModeTabs() }
             }
-            tabRow.addView(tv); tabViews += tv
+            tabsCard.addView(tv)
+            tabViews += tv
         }
-        leftCol.addView(tabRow); leftCol.addView(mainArt); leftCol.addView(modeDesc); leftCol.addView(handheldBar)
-        split.addView(leftCol)
+        leftCol.addView(tabsCard)
+        leftCol.addView(previewCard)
+        leftCol.addView(consoleCard)
 
-        // Lado direito: Configurações limpas com Switch2ToggleView e Zonas Mortas
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            clipChildren = false; clipToPadding = false
+        // Linha 1: Modo de Controle
+        val (modeWrap, modeRing, _) = Switch2UiKit.makeRingRow(context, "Modo de Controle", null, modeValTv) {
+            modeIdx = (modeIdx + 1) % 3; ConsoleSoundManager.playMove(0.25f); updateModeTabs()
         }
-        val col = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false; clipToPadding = false
-            setPadding(px(context, 2f), px(context, 2f), px(context, 2f), px(context, 12f))
-        }
-        val rows = mutableListOf<FocusRow>()
+        rows += FocusRow(
+            ring = modeRing,
+            view = modeWrap,
+            action = { modeIdx = (modeIdx + 1) % 3; ConsoleSoundManager.playMove(0.25f); updateModeTabs() },
+            onLeft = { modeIdx = (modeIdx + 2) % 3; ConsoleSoundManager.playMove(-0.25f); updateModeTabs() },
+            onRight = { modeIdx = (modeIdx + 1) % 3; ConsoleSoundManager.playMove(0.25f); updateModeTabs() }
+        )
 
-        rows += makeToggleRow(context, "Mapeamento Automático", "Plug & Play para Pro 2, Xbox e Joy-Con", appSettings.autoMapControllers) {
+        // Linha 2: Layout dos Botões
+        rows += makeValueCycleRow(
+            context, "Layout dos Botões", null,
+            arrayOf("Xbox", "Nintendo"), appSettings.controllerFaceLayout.coerceIn(0, 1),
+            compactText = true
+        ) { appSettings.controllerFaceLayout = it }.first
+
+        // Linha 3: Mapear Botões e Dead Zone (<Modo>) -> Configurar ›
+        val cfgRow = makeActionRow(context, "Mapear Botões e Dead Zone (${fullNames[modeIdx]})", null, "Configurar ›") {
+            ConsoleSoundManager.playSelect()
+            showConfigureControllerScreen(context, modeIdx) { newMode ->
+                modeIdx = newMode
+                updateModeTabs()
+            }
+        }
+        // Referência direta ao TextView do título para atualizar dinamicamente ao trocar de aba
+        val cfgCard = (cfgRow.view as? ViewGroup)?.getChildAt(0) as? LinearLayout
+        val cfgTextCol = cfgCard?.getChildAt(0) as? LinearLayout
+        mapTitleTv = cfgTextCol?.getChildAt(0) as? TextView
+        rows += cfgRow
+
+        // Linha 4: Detectar Controle Auto
+        rows += makeToggleRow(context, "Detectar Controle Auto", null, appSettings.autoMapControllers, showStateLabel = true) {
             appSettings.autoMapControllers = it
         }
-        val faceCycle = makeValueCycleRow(
-            context, "Layout dos Botões A/B/X/Y", "Xbox (Direto) ou Nintendo (Invertido)",
-            arrayOf("Direto (A=A)", "Switch (A↔B)"), appSettings.controllerFaceLayout.coerceIn(0, 1)
-        ) { appSettings.controllerFaceLayout = it }
-        rows += faceCycle.first
 
-        rows += makeSliderRow(context, "Zona Morta — Analógico E", "Evita drift no stick esquerdo", ProfileManager.getStickDeadZoneLeft(context), 0, 50, 5) {
-            ProfileManager.setStickDeadZoneLeft(context, it)
-        }
-        rows += makeSliderRow(context, "Zona Morta — Analógico D", "Evita drift no stick direito", ProfileManager.getStickDeadZoneRight(context), 0, 50, 5) {
-            ProfileManager.setStickDeadZoneRight(context, it)
-        }
-        rows += makeSliderRow(context, "Zona Morta — Gatilhos", "Sensibilidade de ZL / ZR", ProfileManager.getTriggerDeadZone(context), 0, 50, 5) {
-            ProfileManager.setTriggerDeadZone(context, it)
-        }
-        rows += makeToggleRow(context, "Controles Virtuais na Tela", "Mostrar botões táteis no jogo", appSettings.onScreenControl) {
+        // Linha 5: Botões na Tela
+        rows += makeToggleRow(context, "Botões na Tela", null, appSettings.onScreenControl, showStateLabel = true) {
             appSettings.onScreenControl = it
         }
-        rows += makeToggleRow(context, "Vibração Háptica", "Resposta tátil nos botões virtuais", appSettings.onScreenControlFeedback) {
+
+        // Linha 6: Vibração HD Rumble 2
+        rows += makeToggleRow(context, "Vibração HD Rumble 2", null, ProfileManager.isHdRumbleEnabled(context), showStateLabel = true) {
+            ProfileManager.setHdRumbleEnabled(context, it)
             appSettings.onScreenControlFeedback = it
-        }
-        rows += makeActionRow(context, "Mapear Botões Físicos", "Abre o mapeador avançado do Skyzu", "Abrir ›") {
-            ConsoleSoundManager.playSelect()
-            context.startActivity(Intent(context, ControllerActivity::class.java).apply { putExtra("index", 0) })
-        }
-        rows += makeActionRow(context, "Editar Botões na Tela", "Posicionar e redimensionar controles virtuais", "Editar ›") {
-            ConsoleSoundManager.playSelect()
-            context.startActivity(Intent(context, OnScreenEditActivity::class.java))
+            if (it) triggerTestVibration(context)
         }
 
         rows.forEach { col.addView(it.view) }
-        scroll.addView(col); split.addView(scroll); body.addView(split)
+        scroll.addView(col)
+        split.addView(leftCol)
+        split.addView(scroll)
+        body.addView(split)
 
         var idx = 0
         fun refresh() {
@@ -820,6 +1685,297 @@ object ConsoleMenuOverlay {
         dialog.show()
     }
 
+    // ==================== 2b. CONFIGURAR PRO CONTROLE 2 (Dead Zone + Vibração + Mapeador Skyzu) ====================
+    private fun showConfigureControllerScreen(
+        context: Context,
+        initialMode: Int,
+        onModeChanged: (Int) -> Unit
+    ) {
+        val fullNames = arrayOf("Pro Controle 2", "Joy-Con E", "Joy-Con D")
+        val modeHints = arrayOf("Sem SL/SR • Inclui GL/GR", "Inclui SL/SR • Sem HOME", "Inclui SL/SR • Sem Captura")
+        val artModes = listOf(
+            Switch2ControllerArtView.Mode.PRO_2,
+            Switch2ControllerArtView.Mode.JOYCON_L,
+            Switch2ControllerArtView.Mode.JOYCON_R
+        )
+        var modeIdx = initialMode.coerceIn(0, 2)
+        var dzL = ProfileManager.getStickDeadZoneLeft(context)
+        var dzR = ProfileManager.getStickDeadZoneRight(context)
+        var dzT = ProfileManager.getTriggerDeadZone(context)
+
+        val (dialog, body, p) = Switch2UiKit.buildScaffold(
+            context = context,
+            title = "Configurar ${fullNames[modeIdx]}",
+            leftHint = "L / R: Trocar Controle • ◀/▶: Ajustar Dead Zone",
+            hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null))
+        ) {}
+
+        val split = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // Card grande esquerdo com abas, arte central e atalhos reais de mapeamento
+        val leftCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(context, 14f), px(context, 12f), px(context, 14f), px(context, 12f))
+            background = GradientDrawable().apply {
+                setColor(p.surface)
+                cornerRadius = px(context, 16f).toFloat()
+                setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f).apply {
+                rightMargin = px(context, 12f)
+            }
+        }
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = px(context, 8f)
+            }
+        }
+        val tabBtns = mutableListOf<TextView>()
+        val modeHintTv = TextView(context).apply {
+            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent)
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fullNames.forEachIndexed { i, label ->
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 11.2f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(px(context, 10f), px(context, 6f), px(context, 10f), px(context, 6f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { rightMargin = px(context, 5f) }
+                setOnClickListener { modeIdx = i; ConsoleSoundManager.playMove(); onModeChanged(modeIdx) }
+            }
+            topRow.addView(tv)
+            tabBtns += tv
+        }
+        topRow.addView(modeHintTv)
+        leftCard.addView(topRow)
+
+        leftCard.addView(View(context).apply {
+            setBackgroundColor(p.divider)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f)).apply {
+                bottomMargin = px(context, 8f)
+            }
+        })
+
+        val art = Switch2ControllerArtView(context).apply {
+            mode = artModes[modeIdx]
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        leftCard.addView(art)
+
+        // Dois atalhos reais para o mapeador físico e editor virtual do Skyzu
+        val shortcutRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(context, 8f) }
+        }
+        fun makeQuickBtn(label: String, isAccent: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = label
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (isAccent) p.accent else p.text)
+            gravity = Gravity.CENTER
+            setPadding(px(context, 10f), px(context, 9f), px(context, 10f), px(context, 9f))
+            background = GradientDrawable().apply {
+                setColor(p.surface2)
+                cornerRadius = px(context, 10f).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }
+        shortcutRow.addView(makeQuickBtn("Mapear Botões Físicos", true) {
+            ConsoleSoundManager.playSelect()
+            context.startActivity(Intent(context, ControllerActivity::class.java).apply { putExtra("index", 0) })
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).rightMargin = px(context, 8f)
+        })
+        shortcutRow.addView(makeQuickBtn("Editar Botões na Tela", false) {
+            ConsoleSoundManager.playSelect()
+            context.startActivity(Intent(context, OnScreenEditActivity::class.java))
+        })
+        leftCard.addView(shortcutRow)
+
+        fun refreshTabs() {
+            art.mode = artModes[modeIdx]
+            modeHintTv.text = modeHints[modeIdx]
+            tabBtns.forEachIndexed { i, tv ->
+                val active = i == modeIdx
+                tv.setTextColor(if (active) Color.WHITE else p.text)
+                tv.background = GradientDrawable().apply {
+                    setColor(if (active) p.accent else p.surface2)
+                    cornerRadius = px(context, 14f).toFloat()
+                }
+            }
+        }
+        refreshTabs()
+        // Rebind tab click listeners to also refresh visual tabs
+        tabBtns.forEachIndexed { i, tv ->
+            tv.setOnClickListener {
+                modeIdx = i
+                ConsoleSoundManager.playMove()
+                onModeChanged(modeIdx)
+                refreshTabs()
+            }
+        }
+
+        // Painel direito: 3 Dead Zone sliders com botões -/+ + Testar Vibração + Restaurar + Salvar
+        val rightScroll = Switch2UiKit.makeScrollPane(context, weight = 0.44f)
+        val rightCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 2f), px(context, 2f), px(context, 4f), px(context, 10f))
+        }
+
+        fun makeDeadZoneCard(label: String, initial: Int, onVal: (Int) -> Unit): Pair<FocusRow, (Int) -> Unit> {
+            var cur = initial.coerceIn(0, 45)
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(context, 13f), px(context, 10f), px(context, 13f), px(context, 10f))
+                background = GradientDrawable().apply {
+                    setColor(p.surface)
+                    cornerRadius = px(context, 13f).toFloat()
+                    setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(px(context, 4f), px(context, 3f), px(context, 4f), px(context, 3f)) }
+            }
+            val head = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = px(context, 4f)
+                }
+            }
+            head.addView(TextView(context).apply {
+                text = label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val pctTv = TextView(context).apply {
+                text = "$cur%"; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent)
+            }
+            head.addView(pctTv)
+            card.addView(head)
+
+            val ctrlRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            lateinit var slider: Switch2UiKit.Switch2SliderView
+            fun applyVal(v: Int) {
+                cur = v.coerceIn(0, 45)
+                slider.value = cur
+                pctTv.text = "$cur%"
+                onVal(cur)
+            }
+            fun stepBtn(glyph: String, delta: Int) = TextView(context).apply {
+                text = glyph; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { setColor(p.surface2); cornerRadius = px(context, 7f).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(px(context, 28f), px(context, 26f))
+                setOnClickListener { ConsoleSoundManager.playMove(if (delta > 0) 0.15f else -0.15f); applyVal(cur + delta) }
+            }
+            slider = Switch2UiKit.Switch2SliderView(context, 0, 45, cur) { v ->
+                cur = v; pctTv.text = "$cur%"; onVal(cur)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, px(context, 28f), 1f).apply {
+                    leftMargin = px(context, 8f); rightMargin = px(context, 8f)
+                }
+            }
+            ctrlRow.addView(stepBtn("−", -5))
+            ctrlRow.addView(slider)
+            ctrlRow.addView(stepBtn("+", 5))
+            card.addView(ctrlRow)
+
+            val ring = Switch2FocusRingView(context).apply {
+                cornerRadiusDp = 15f; strokeWidthDp = 2.8f; visibility = View.INVISIBLE
+            }
+            val wrap = Switch2UiKit.RingFrameLayout(context, ring, card).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = px(context, 4f) }
+            }
+            val row = FocusRow(
+                ring = ring,
+                view = wrap,
+                action = { applyVal(cur + 5); ConsoleSoundManager.playMove(0.2f) },
+                onLeft = { applyVal(cur - 5); ConsoleSoundManager.playMove(-0.2f) },
+                onRight = { applyVal(cur + 5); ConsoleSoundManager.playMove(0.2f) }
+            )
+            return row to { v: Int -> applyVal(v) }
+        }
+
+        val (dzLRow, setDzL) = makeDeadZoneCard("Dead Zone Analógico Esq.", dzL) { dzL = it }
+        val (dzRRow, setDzR) = makeDeadZoneCard("Dead Zone Analógico Dir.", dzR) { dzR = it }
+        val (dzTRow, setDzT) = makeDeadZoneCard("Dead Zone Gatilhos ZL/ZR", dzT) { dzT = it }
+
+        val testRow = makeActionRow(context, "Testar Vibração HD", null, "Testar ›") {
+            ConsoleSoundManager.playSelect()
+            triggerTestVibration(context)
+        }
+        val resetRow = makeActionRow(context, "Restaurar Padrão", null, "Reset", p.muted) {
+            setDzL(10); setDzR(10); setDzT(10)
+            ConsoleSoundManager.playBack()
+            Toast.makeText(context, "Dead Zones restauradas para 10%", Toast.LENGTH_SHORT).show()
+        }
+        val saveRow = makePrimaryButtonRow(context, "Salvar") {
+            ProfileManager.setControllerMode(context, modeIdx)
+            ProfileManager.setStickDeadZoneLeft(context, dzL)
+            ProfileManager.setStickDeadZoneRight(context, dzR)
+            ProfileManager.setTriggerDeadZone(context, dzT)
+            onModeChanged(modeIdx)
+            ConsoleSoundManager.playToggle(true)
+            dialog.dismiss()
+        }
+
+        val rows = listOf(dzLRow, dzRRow, dzTRow, testRow, resetRow, saveRow)
+        rows.forEach { rightCol.addView(it.view) }
+        rightScroll.addView(rightCol)
+        split.addView(leftCard)
+        split.addView(rightScroll)
+        body.addView(split)
+
+        var idx = 0
+        fun refresh() {
+            rows.forEachIndexed { i, r ->
+                r.ring.visibility = if (i == idx) View.VISIBLE else View.INVISIBLE
+                if (i == idx) r.view.parent?.requestChildFocus(r.view, r.view)
+            }
+        }
+        dialog.setOnKeyListener { _, kc, ev ->
+            if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (kc) {
+                KeyEvent.KEYCODE_BUTTON_R1 -> { modeIdx = (modeIdx + 1) % 3; onModeChanged(modeIdx); refreshTabs(); ConsoleSoundManager.playMove(0.3f); true }
+                KeyEvent.KEYCODE_BUTTON_L1 -> { modeIdx = (modeIdx + 2) % 3; onModeChanged(modeIdx); refreshTabs(); ConsoleSoundManager.playMove(-0.3f); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + 1) % rows.size; ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - 1 + rows.size) % rows.size; ConsoleSoundManager.playMove(); refresh(); true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { rows[idx].onLeft?.invoke(); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { rows[idx].onRight?.invoke(); true }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { rows[idx].action(); true }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { ConsoleSoundManager.playBack(); dialog.dismiss(); true }
+                else -> false
+            }
+        }
+        refresh()
+        dialog.show()
+    }
+
     // ==================== 3. TELA E GRÁFICOS (Fiel ao Switch 2 — < valor >) ====================
     fun showDisplayGraphicsScreen(context: Context, onOrientationChanged: (Boolean) -> Unit) {
         val settings = EmulationSettings.global
@@ -829,26 +1985,30 @@ object ConsoleMenuOverlay {
             leftHint = "▲/▼: Opção • ◀/▶: Alterar valor",
             hints = listOf(Triple("B", "Voltar", null), Triple("A", "OK", null))
         ) {}
-        val scroll = ScrollView(context).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 0f)
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 12f))
+        }
         val rows = mutableListOf<FocusRow>()
 
-        val modeCycle = makeValueCycleRow(
+        rows += makeValueCycleRow(
             context, "Modo de Operação", "Resolução interna de renderização",
             arrayOf("Portátil (720p)", "Dock (1080p)"), if (settings.isDocked) 1 else 0
-        ) { settings.isDocked = (it == 1) }
-        rows += modeCycle.first
+        ) { settings.isDocked = (it == 1) }.first
 
-        rows += makeToggleRow(context, "Rotação Automática", "Permite girar a interface entre retrato e paisagem", ProfileManager.isAutoRotateEnabled(context)) {
+        rows += makeToggleRow(context, "Rotação Automática", "Permite girar a interface entre retrato e paisagem", ProfileManager.isAutoRotateEnabled(context), showStateLabel = true) {
             ProfileManager.setAutoRotateEnabled(context, it); onOrientationChanged(it)
         }
-        rows += makeToggleRow(context, "Taxa Máxima (90Hz / 120Hz)", "Desbloqueia atualização mais fluida na tela", settings.maxRefreshRate) {
+        rows += makeToggleRow(context, "Taxa Máxima (90Hz / 120Hz)", "Desbloqueia atualização mais fluida na tela", settings.maxRefreshRate, showStateLabel = true) {
             settings.maxRefreshRate = it
         }
-        rows += makeToggleRow(context, "Clocks Máximos da GPU", "Força desempenho máximo em drivers Adreno", settings.forceMaxGpuClocks) {
+        rows += makeToggleRow(context, "Clocks Máximos da GPU", "Força desempenho máximo em drivers Adreno", settings.forceMaxGpuClocks, showStateLabel = true) {
             settings.forceMaxGpuClocks = it
         }
-        rows += makeToggleRow(context, "Mostrar FPS / RAM", "Medidor de performance durante o jogo", settings.perfStats) {
+        rows += makeToggleRow(context, "Mostrar FPS / RAM", "Medidor de performance durante o jogo", settings.perfStats, showStateLabel = true) {
             settings.perfStats = it
         }
         rows += makeValueCycleRow(
@@ -908,50 +2068,54 @@ object ConsoleMenuOverlay {
 
         val split = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            clipChildren = false; clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val sidebar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false; clipToPadding = false
-            setPadding(0, px(context, 4f), px(context, 12f), 0)
-            layoutParams = LinearLayout.LayoutParams(px(context, 200f), ViewGroup.LayoutParams.MATCH_PARENT)
+            clipChildren = true
+            clipToPadding = true
+            setPadding(0, px(context, 4f), px(context, 12f), px(context, 4f))
+            layoutParams = LinearLayout.LayoutParams(px(context, 196f), ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val sideRings = mutableListOf<Switch2FocusRingView>()
+        val sideWraps = mutableListOf<Switch2UiKit.RingFrameLayout>()
+        val sideCards = mutableListOf<LinearLayout>()
+        val sideBars = mutableListOf<View>()
         val sideTexts = mutableListOf<TextView>()
 
-        val rightScroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            clipChildren = false; clipToPadding = false
-        }
+        val rightScroll = Switch2UiKit.makeScrollPane(context, weight = 1f)
         val rightCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false; clipToPadding = false
-            setPadding(px(context, 6f), px(context, 4f), px(context, 6f), px(context, 12f))
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 6f), px(context, 4f), px(context, 6f), px(context, 14f))
         }
         rightScroll.addView(rightCol)
         split.addView(sidebar)
         split.addView(View(context).apply {
             setBackgroundColor(p.divider)
-            layoutParams = LinearLayout.LayoutParams(px(context, 1f), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = px(context, 12f) }
+            layoutParams = LinearLayout.LayoutParams(px(context, 1f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                rightMargin = px(context, 8f)
+            }
         })
         split.addView(rightScroll)
         body.addView(split)
 
         val currentRows = mutableListOf<FocusRow>()
 
-        val sideBars = mutableListOf<View>()
-        val sideCards = mutableListOf<LinearLayout>()
-
         fun refreshFocus() {
-            sideRings.forEachIndexed { i, r ->
+            sideWraps.forEachIndexed { i, w ->
                 val sel = i == secIdx
-                r.visibility = if (pane == 0 && sel) View.VISIBLE else View.INVISIBLE
+                w.ring.visibility = if (pane == 0 && sel) View.VISIBLE else View.INVISIBLE
                 sideTexts[i].setTextColor(if (sel) p.accent else p.text)
                 sideBars[i].visibility = if (sel) View.VISIBLE else View.INVISIBLE
                 sideCards[i].background = GradientDrawable().apply {
                     setColor(if (sel) p.surface else Color.TRANSPARENT)
                     cornerRadius = px(context, 12f).toFloat()
+                    if (sel) {
+                        setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+                    }
                 }
             }
             currentRows.forEachIndexed { i, r ->
@@ -963,12 +2127,11 @@ object ConsoleMenuOverlay {
         fun renderSection() {
             rightCol.removeAllViews(); currentRows.clear(); rowIdx = 0
             when (secIdx) {
-                0 -> { // Temas e Fundo (3 cards visuais BRANCO / CINZA / PRETO + chips de Plano de Fundo + Da Galeria)
+                0 -> { // Temas e Fundo
                     val themeRow = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        clipChildren = false; clipToPadding = false
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = px(context, 10f)
+                            leftMargin = px(context, 4f); rightMargin = px(context, 4f); bottomMargin = px(context, 10f)
                         }
                     }
                     val themeDefs = listOf(
@@ -986,7 +2149,10 @@ object ConsoleMenuOverlay {
                             background = GradientDrawable().apply {
                                 setColor(p.surface)
                                 cornerRadius = px(context, 13f).toFloat()
-                                if (active) setStroke(px(context, 2.2f), p.accent)
+                                setStroke(
+                                    px(context, if (active) 2.2f else 1f),
+                                    if (active) p.accent else if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0)
+                                )
                             }
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                                 if (i < themeDefs.lastIndex) rightMargin = px(context, 8f)
@@ -1026,25 +2192,21 @@ object ConsoleMenuOverlay {
                         }
                         card.addView(swatch)
                         card.addView(TextView(context).apply {
-                            text = label
-                            textSize = 12.5f
-                            setTypeface(null, Typeface.BOLD)
-                            setTextColor(p.text)
+                            text = label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
                         })
                         themeRow.addView(card)
                     }
                     rightCol.addView(themeRow)
 
-                    // Card Plano de Fundo com 5 chips + Da Galeria
                     val wpCard = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(px(context, 14f), px(context, 12f), px(context, 14f), px(context, 12f))
                         background = GradientDrawable().apply {
                             setColor(p.surface)
                             cornerRadius = px(context, 13f).toFloat()
+                            setStroke(px(context, 1f), if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(18, 0, 0, 0))
                         }
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = px(context, 8f)
                             setMargins(px(context, 4f), 0, px(context, 4f), px(context, 8f))
                         }
                     }
@@ -1056,22 +2218,13 @@ object ConsoleMenuOverlay {
                         }
                     }
                     wpHeader.addView(TextView(context).apply {
-                        text = "Plano de Fundo"
-                        textSize = 14.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(p.text)
+                        text = "Plano de Fundo"; textSize = 14.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text)
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
                     wpHeader.addView(TextView(context).apply {
-                        text = "Da Galeria"
-                        textSize = 12f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(p.accent)
+                        text = "Da Galeria"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent)
                         setPadding(px(context, 12f), px(context, 6f), px(context, 12f), px(context, 6f))
-                        background = GradientDrawable().apply {
-                            setColor(p.surface2)
-                            cornerRadius = px(context, 10f).toFloat()
-                        }
+                        background = GradientDrawable().apply { setColor(p.surface2); cornerRadius = px(context, 10f).toFloat() }
                         setOnClickListener {
                             ConsoleSoundManager.playSelect()
                             dialog.dismiss()
@@ -1088,6 +2241,7 @@ object ConsoleMenuOverlay {
                         "grid" to "Grade"
                     )
                     val curPreset = ProfileManager.getWallpaperPreset(context)
+                    val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
                     val chipRow = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -1095,9 +2249,7 @@ object ConsoleMenuOverlay {
                     presets.forEachIndexed { i, (key, label) ->
                         val active = curPreset == key
                         chipRow.addView(TextView(context).apply {
-                            text = label
-                            textSize = 12f
-                            setTypeface(null, Typeface.BOLD)
+                            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
                             setTextColor(if (active) Color.WHITE else p.text)
                             setPadding(px(context, 12f), px(context, 6f), px(context, 12f), px(context, 6f))
                             background = GradientDrawable().apply {
@@ -1115,10 +2267,11 @@ object ConsoleMenuOverlay {
                             }
                         })
                     }
-                    wpCard.addView(chipRow)
+                    chipScroll.addView(chipRow)
+                    wpCard.addView(chipScroll)
                     rightCol.addView(wpCard)
 
-                    currentRows += makeToggleRow(context, "Fundo Dinâmico", "Animação suave contínua no plano de fundo", ProfileManager.isDynamicWallpaper(context)) {
+                    currentRows += makeToggleRow(context, "Fundo Dinâmico", "Animação suave contínua no plano de fundo", ProfileManager.isDynamicWallpaper(context), showStateLabel = true) {
                         ProfileManager.setDynamicWallpaper(context, it); onWallpaperChanged()
                     }
                     if (ProfileManager.hasCustomWallpaper(context)) {
@@ -1131,16 +2284,16 @@ object ConsoleMenuOverlay {
                     currentRows += makeValueCycleRow(context, "Modo de Operação", "Portátil 720p ou Dock 1080p", arrayOf("Portátil (720p)", "Dock (1080p)"), if (emuSettings.isDocked) 1 else 0) {
                         emuSettings.isDocked = (it == 1)
                     }.first
-                    currentRows += makeToggleRow(context, "Rotação Automática", "Gira entre paisagem e retrato", ProfileManager.isAutoRotateEnabled(context)) {
+                    currentRows += makeToggleRow(context, "Rotação Automática", "Gira entre paisagem e retrato", ProfileManager.isAutoRotateEnabled(context), showStateLabel = true) {
                         ProfileManager.setAutoRotateEnabled(context, it); onOrientationChanged(it)
                     }
-                    currentRows += makeToggleRow(context, "Taxa 90Hz / 120Hz", "Maior fluidez na tela", emuSettings.maxRefreshRate) {
+                    currentRows += makeToggleRow(context, "Taxa 90Hz / 120Hz", "Maior fluidez na tela", emuSettings.maxRefreshRate, showStateLabel = true) {
                         emuSettings.maxRefreshRate = it
                     }
-                    currentRows += makeToggleRow(context, "Clocks Máximos da GPU", "Desempenho máximo em Adreno", emuSettings.forceMaxGpuClocks) {
+                    currentRows += makeToggleRow(context, "Clocks Máximos da GPU", "Desempenho máximo em Adreno", emuSettings.forceMaxGpuClocks, showStateLabel = true) {
                         emuSettings.forceMaxGpuClocks = it
                     }
-                    currentRows += makeToggleRow(context, "Mostrar FPS / RAM", "Medidor durante o jogo", emuSettings.perfStats) {
+                    currentRows += makeToggleRow(context, "Mostrar FPS / RAM", "Medidor durante o jogo", emuSettings.perfStats, showStateLabel = true) {
                         emuSettings.perfStats = it
                     }
                     currentRows += makeValueCycleRow(context, "Upscaler", "Filtro de imagem", arrayOf("Desligado", "Bilinear", "AMD FSR 1.0"), emuSettings.upscalerMode.coerceIn(0, 2)) {
@@ -1148,7 +2301,7 @@ object ConsoleMenuOverlay {
                     }.first
                 }
                 2 -> { // Áudio
-                    currentRows += makeToggleRow(context, "Sons de Navegação", "Cliques, confirmação e transição", ConsoleSoundManager.enabled) {
+                    currentRows += makeToggleRow(context, "Sons de Navegação", "Cliques, confirmação e transição", ConsoleSoundManager.enabled, showStateLabel = true) {
                         ConsoleSoundManager.setEnabled(context, it)
                     }
                     currentRows += makeSliderRow(context, "Volume dos Sons", "Ajuste de volume dos efeitos", (ConsoleSoundManager.volume * 100).toInt(), 0, 100, 10) {
@@ -1157,7 +2310,7 @@ object ConsoleMenuOverlay {
                     currentRows += makeActionRow(context, "Testar Som", "Toca o efeito de confirmação do console", "Reproduzir ›") {
                         ConsoleSoundManager.playSelect()
                     }
-                    currentRows += makeToggleRow(context, "Silenciar Jogos", "Desativa saída de áudio do emulador", emuSettings.isAudioOutputDisabled) {
+                    currentRows += makeToggleRow(context, "Silenciar Jogos", "Desativa saída de áudio do emulador", emuSettings.isAudioOutputDisabled, showStateLabel = true) {
                         emuSettings.isAudioOutputDisabled = it
                     }
                 }
@@ -1179,30 +2332,11 @@ object ConsoleMenuOverlay {
         }
 
         sections.forEachIndexed { i, label ->
-            val wrap = FrameLayout(context).apply {
-                clipChildren = false; clipToPadding = false
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = px(context, 4f) }
+            val (wrap, card, pair) = makeSidebarTab(context, label, p) {
+                secIdx = i; pane = 0; ConsoleSoundManager.playMove(); renderSection()
             }
-            val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 13f; strokeWidthDp = 2.7f; visibility = View.INVISIBLE }
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(context, 12f), px(context, 11f), px(context, 14f), px(context, 11f))
-                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 4f))
-                }
-                setOnClickListener { secIdx = i; pane = 0; ConsoleSoundManager.playMove(); renderSection() }
-            }
-            val bar = View(context).apply {
-                background = GradientDrawable().apply { setColor(p.accent); cornerRadius = px(context, 2f).toFloat() }
-                layoutParams = LinearLayout.LayoutParams(px(context, 3.5f), px(context, 17f)).apply { rightMargin = px(context, 9f) }
-            }
-            val tv = TextView(context).apply {
-                text = label; textSize = 14f; setTypeface(null, Typeface.BOLD)
-            }
-            card.addView(bar); card.addView(tv)
-            wrap.addView(ring); wrap.addView(card); sidebar.addView(wrap)
-            sideRings += ring; sideTexts += tv; sideBars += bar; sideCards += card
+            sidebar.addView(wrap)
+            sideWraps += wrap; sideCards += card; sideBars += pair.first; sideTexts += pair.second
         }
 
         dialog.setOnKeyListener { _, kc, ev ->
@@ -1253,7 +2387,10 @@ object ConsoleMenuOverlay {
             context, "Drivers GPU (Turnip / Adreno)", "▲/▼: Navegar",
             listOf(Triple("B", "Voltar", null), Triple("A", "Abrir", null))
         ) {}
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 8f))
+        }
         val rows = listOf(
             makeActionRow(context, "Gerenciador de Drivers Instalados", "Selecionar, importar .zip ou remover drivers Adreno", "Abrir ›") {
                 ConsoleSoundManager.playSelect(); dialog.dismiss()
@@ -1319,7 +2456,10 @@ object ConsoleMenuOverlay {
             context, "Traduções e Mods • $gameName", "▲/▼: Navegar",
             listOf(Triple("B", "Voltar", null), Triple("A", "Abrir", null))
         ) {}
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 8f))
+        }
         val rows = listOf(
             makeActionRow(context, "GameBanana — Mods & Cheats", "Galeria visual com fotos, filtros L/R e download direto", "Abrir ›", Color.parseColor("#F59E0B")) {
                 ConsoleSoundManager.playSelect(); dialog.dismiss()
@@ -1329,7 +2469,7 @@ object ConsoleMenuOverlay {
                 ConsoleSoundManager.playSelect(); dialog.dismiss()
                 showCnxTranslationsForGame(context, selectedGame)
             },
-            makeActionRow(context, "Pesquisar Tradução Manual", "Abre o teclado Switch 2 para digitar o jogo", "Teclado ›") {
+            makeActionRow(context, "Pesquisar Tradução Manual", "Digite o nome do jogo para buscar traduções", "Buscar ›") {
                 ConsoleSoundManager.playSelect()
                 ConsoleKeyboardDialog.show(context, selectedGame?.title ?: "", "Nome do jogo (Tradução PT-BR)") { q ->
                     dialog.dismiss()
@@ -1393,8 +2533,13 @@ object ConsoleMenuOverlay {
             context, title, "▲/▼: Escolher • A: Baixar direto no console",
             listOf(Triple("B", "Voltar", null), Triple("A", "Baixar", null))
         ) {}
-        val scroll = ScrollView(context).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 0f)
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 12f))
+        }
         val rows = mutableListOf<FocusRow>()
 
         items.forEach { pkg ->
@@ -1427,7 +2572,7 @@ object ConsoleMenuOverlay {
                 }
                 Unit
             }
-            val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, pkg.title, pkg.subtitle, badge, act)
+            val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, pkg.title, pkg.subtitle, badge, onClick = act)
             col.addView(wrap)
             rows += FocusRow(ring, wrap, act)
         }
@@ -1461,7 +2606,6 @@ object ConsoleMenuOverlay {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             }
-            // Ícone vetorial limpo de câmera desenhado em Canvas (igual screenshot Álbum Switch 2)
             emptyBox.addView(object : View(context) {
                 private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     style = android.graphics.Paint.Style.STROKE
@@ -1473,9 +2617,9 @@ object ConsoleMenuOverlay {
                 override fun onDraw(canvas: android.graphics.Canvas) {
                     val w = width.toFloat(); val h = height.toFloat()
                     val pad = 5f * resources.displayMetrics.density
-                    val body = android.graphics.RectF(pad, h * 0.24f, w - pad, h - pad)
+                    val rect = android.graphics.RectF(pad, h * 0.24f, w - pad, h - pad)
                     val rad = 7f * resources.displayMetrics.density
-                    canvas.drawRoundRect(body, rad, rad, paint)
+                    canvas.drawRoundRect(rect, rad, rad, paint)
                     val top = android.graphics.Path().apply {
                         moveTo(w * 0.34f, h * 0.24f)
                         lineTo(w * 0.40f, h * 0.12f)
@@ -1483,23 +2627,18 @@ object ConsoleMenuOverlay {
                         lineTo(w * 0.66f, h * 0.24f)
                     }
                     canvas.drawPath(top, paint)
-                    canvas.drawCircle(w / 2f, body.centerY() + 1f * resources.displayMetrics.density, h * 0.19f, paint)
+                    canvas.drawCircle(w / 2f, rect.centerY() + 1f * resources.displayMetrics.density, h * 0.19f, paint)
                 }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(px(context, 48f), px(context, 42f)).apply { bottomMargin = px(context, 12f) }
             })
             emptyBox.addView(TextView(context).apply {
                 text = "Nenhuma captura ainda"
-                textSize = 16.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(p.text)
-                gravity = Gravity.CENTER
+                textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.text); gravity = Gravity.CENTER
             })
             emptyBox.addView(TextView(context).apply {
                 text = "Pressione Captura no controle para foto ou segure por 5s para vídeo de 1 min"
-                textSize = 12.5f
-                setTextColor(p.muted)
-                gravity = Gravity.CENTER
+                textSize = 12.5f; setTextColor(p.muted); gravity = Gravity.CENTER
                 setPadding(px(context, 24f), px(context, 6f), px(context, 24f), 0)
             })
             body.addView(emptyBox)
@@ -1512,8 +2651,11 @@ object ConsoleMenuOverlay {
             return
         }
 
-        val scroll = ScrollView(context).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
-        val grid = GridLayout(context).apply { columnCount = 4; clipChildren = false; clipToPadding = false; setPadding(px(context, 2f), px(context, 6f), px(context, 2f), px(context, 12f)) }
+        val scroll = Switch2UiKit.makeScrollPane(context, weight = 0f)
+        val grid = GridLayout(context).apply {
+            columnCount = 4
+            setPadding(px(context, 2f), px(context, 6f), px(context, 2f), px(context, 12f))
+        }
         val rings = mutableListOf<Switch2FocusRingView>()
         var idx = 0
 
@@ -1569,13 +2711,15 @@ object ConsoleMenuOverlay {
 
         files.forEachIndexed { i, f ->
             val wrap = FrameLayout(context).apply {
-                clipChildren = false; clipToPadding = false
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0; height = px(context, 96f); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                     setMargins(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 4f))
                 }
             }
-            val ring = Switch2FocusRingView(context).apply { cornerRadiusDp = 12f; strokeWidthDp = 2.8f; visibility = View.INVISIBLE }
+            val ring = Switch2FocusRingView(context).apply {
+                cornerRadiusDp = 12f; strokeWidthDp = 2.8f; visibility = View.INVISIBLE
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
             val thumb = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(p.surface)
@@ -1585,7 +2729,7 @@ object ConsoleMenuOverlay {
                 }
                 setOnClickListener { idx = i; refresh(); ConsoleSoundManager.playSelect(); openViewer(i) }
             }
-            wrap.addView(ring); wrap.addView(thumb); grid.addView(wrap); rings += ring
+            wrap.addView(thumb); wrap.addView(ring); grid.addView(wrap); rings += ring
         }
         scroll.addView(grid); body.addView(scroll)
 

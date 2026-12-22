@@ -311,7 +311,22 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         )
 
         styleHintCaps()
+        styleDockPill()
         binding.consoleWallpaperView.refreshFromPrefs()
+
+        // Garante anéis 100% circulares no avatar do perfil e em todos os 7 ícones da dock
+        binding.consoleProfileRing.apply {
+            isCircle = true
+            strokeWidthDp = 2.8f
+            showWhiteInnerRim = true
+        }
+        dockRings.forEach { ring ->
+            (ring as? org.stratoemu.strato.ui.Switch2FocusRingView)?.apply {
+                isCircle = true
+                strokeWidthDp = 2.8f
+                showWhiteInnerRim = true
+            }
+        }
 
         binding.consoleAppList.setHasFixedSize(true)
         binding.consoleAppList.itemAnimator = null
@@ -343,6 +358,18 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         Switch2UiKit.styleCircleCap(binding.hintStartCap, p.text, p.bg)
         binding.hintOptionsText.setTextColor(p.text)
         binding.hintStartText.setTextColor(p.text)
+    }
+
+    private fun styleDockPill() {
+        val p = Switch2UiKit.palette(this)
+        binding.consoleDockCard.background = GradientDrawable().apply {
+            setColor(p.dockBg)
+            cornerRadius = 28f * resources.displayMetrics.density
+            setStroke(
+                (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                if (p.isDark) Color.argb(30, 255, 255, 255) else Color.argb(20, 0, 0, 0)
+            )
+        }
     }
 
     private fun updateWifiStatus() {
@@ -449,7 +476,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         dockSlots.forEachIndexed { idx, slot ->
             val trigger = {
                 focusZone = FocusZone.DOCK
-                updateDockHighlight(idx, animate = true)
+                focusedDockIndex = idx
+                refreshFocusVisuals()
                 ConsoleSoundManager.playSelect()
                 Switch2DockAnimator.animateExecuteBurst(dockButtons[idx], idx)
                 actions[idx].invoke()
@@ -459,16 +487,22 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
 
         binding.consoleControllerStatus.setOnClickListener {
+            focusZone = FocusZone.DOCK
+            focusedDockIndex = 0
+            refreshFocusVisuals()
             ConsoleSoundManager.playSelect()
             ConsoleMenuOverlay.showControllersScreen(this)
         }
 
         binding.profileButton.setOnClickListener {
+            focusZone = FocusZone.PROFILE
+            refreshFocusVisuals()
             ConsoleSoundManager.playSelect()
             ConsoleMenuOverlay.showProfileScreen(
                 context = this,
                 onPickGallery = { profileImagePicker.launch("image/*") },
-                onProfileUpdated = { refreshProfileUi() }
+                onProfileUpdated = { refreshProfileUi() },
+                recentGames = allGameItems()
             )
         }
 
@@ -518,6 +552,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun selectCarouselPosition(pos : Int) {
         val items = adapter.currentItems
         if (items.isEmpty()) return
+        val wasOutsideGames = focusZone != FocusZone.GAMES
+        focusZone = FocusZone.GAMES
         val clamped = pos.coerceIn(0, items.lastIndex)
         val oldPos = selectedGameIndex
         selectedGameIndex = clamped
@@ -530,6 +566,9 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             else -> ""
         }
 
+        if (wasOutsideGames) {
+            refreshFocusVisuals()
+        }
         if (oldPos in items.indices && oldPos != clamped) adapter.notifyItemChanged(oldPos)
         adapter.notifyItemChanged(clamped)
         binding.consoleAppList.smoothScrollToPosition(clamped)
@@ -601,8 +640,21 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setDuration(130L)
             .start()
         updateDockHighlight(focusedDockIndex, animate = true)
-        if (selectedGameIndex in adapter.currentItems.indices) {
-            adapter.notifyItemChanged(selectedGameIndex)
+        // Rebinda todos os itens visíveis do carrossel para impedir anel duplo em qualquer situação
+        val count = adapter.itemCount
+        if (count > 0) {
+            val childCount = binding.consoleAppList.childCount
+            val refreshed = mutableSetOf<Int>()
+            for (c in 0 until childCount) {
+                val child = binding.consoleAppList.getChildAt(c)
+                val pos = binding.consoleAppList.getChildAdapterPosition(child)
+                if (pos in 0 until count && refreshed.add(pos)) {
+                    adapter.notifyItemChanged(pos)
+                }
+            }
+            if (selectedGameIndex in 0 until count && refreshed.add(selectedGameIndex)) {
+                adapter.notifyItemChanged(selectedGameIndex)
+            }
         }
         updateHintLabels()
     }

@@ -3,6 +3,7 @@ package org.stratoemu.strato.ui
 import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewAnimationUtils
 import android.view.ViewGroup
@@ -19,19 +21,24 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.google.android.material.card.MaterialCardView
 import org.stratoemu.strato.settings.AppSettings
 import org.stratoemu.strato.utils.ConsoleSoundManager
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Kit visual nativo estilo Nintendo Switch 2 (100% Kotlin + Canvas/Views, sem WebView nem Compose).
- * Centraliza paleta exata dos 3 temas (BRANCO / CINZA / PRETO), cápsulas circulares pretas
- * de botões (A, B, X, Y, +, L, R), toggle animado pill, cabeçalho/rodapé fixos e transições.
+ * - Recorte estrito no corpo rolável + cabeçalho/rodapé opacos elevados (nunca há sangria sobre o rodapé).
+ * - RingFrameLayout: mede o conteúdo primeiro e trava o anel de foco exatamente nos limites do item.
+ * - Switch2SliderView: controle deslizante limpo com trilha azul e botão circular branco (sem SeekBar roxo).
  */
 object Switch2UiKit {
 
@@ -95,7 +102,7 @@ object Switch2UiKit {
     }
 
     fun px(context: Context, dp: Float): Int =
-        (dp * context.resources.displayMetrics.density).toInt()
+        (dp * context.resources.displayMetrics.density).roundToInt()
 
     fun createFullscreenDialog(context: Context, translucent: Boolean = false): Dialog {
         val style = if (translucent) {
@@ -142,19 +149,19 @@ object Switch2UiKit {
             }
         } else {
             root.alpha = 0f
-            root.scaleX = 0.975f
-            root.scaleY = 0.975f
+            root.scaleX = 0.98f
+            root.scaleY = 0.98f
             root.animate()
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(175L)
+                .setDuration(170L)
                 .setInterpolator(DecelerateInterpolator(1.8f))
                 .start()
         }
     }
 
-    /** Cria o círculo preto autêntico dos botões Switch 2 (A, B, X, Y, +, L, R). */
+    /** Cria o círculo preto/branco autêntico dos botões Switch 2 (A, B, X, Y, +, L, R). */
     fun makeButtonCap(
         context: Context,
         glyph: String,
@@ -165,7 +172,7 @@ object Switch2UiKit {
         val sz = px(context, sizeDp)
         return TextView(context).apply {
             text = glyph
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (glyph.length > 1) 10f else 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (glyph.length > 1) 9.8f else 11.2f)
             setTypeface(null, Typeface.BOLD)
             setTextColor(p.bg)
             includeFontPadding = false
@@ -179,13 +186,13 @@ object Switch2UiKit {
                 }
             }
             layoutParams = LinearLayout.LayoutParams(
-                if (isShoulder) px(context, sizeDp + 8f) else sz,
+                if (isShoulder) px(context, sizeDp + 9f) else sz,
                 sz
             )
         }
     }
 
-    /** Par [Círculo Preto] + Rótulo clicável do rodapé Switch 2. */
+    /** Par [Círculo] + Rótulo clicável do rodapé Switch 2. */
     fun makeHintItem(
         context: Context,
         glyph: String,
@@ -213,7 +220,7 @@ object Switch2UiKit {
         }
     }
 
-    /** Aplica o círculo preto diretamente em TextViews do main_activity.xml. */
+    /** Aplica o círculo diretamente em TextViews do main_activity.xml. */
     fun styleCircleCap(view: TextView, bgColor: Int, textColor: Int) {
         view.setTextColor(textColor)
         view.background = GradientDrawable().apply {
@@ -222,7 +229,76 @@ object Switch2UiKit {
         }
     }
 
-    /** Scaffold padrão Switch 2 com cabeçalho fixo (barra azul vertical) e rodapé fixo com badges circulares. */
+    /**
+     * FrameLayout que SEMPRE mede o filho de conteúdo primeiro e trava o Switch2FocusRingView
+     * exatamente no tamanho real do conteúdo. Impede o bug de anel esticado na altura da sidebar!
+     */
+    class RingFrameLayout(
+        context: Context,
+        val ring: Switch2FocusRingView,
+        private val content: View
+    ) : FrameLayout(context) {
+        init {
+            clipChildren = false
+            clipToPadding = false
+            addView(content)
+            addView(
+                ring,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            )
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val lp = content.layoutParams as MarginLayoutParams
+            val childWSpec = getChildMeasureSpec(
+                widthMeasureSpec,
+                paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
+                lp.width
+            )
+            val childHSpec = getChildMeasureSpec(
+                heightMeasureSpec,
+                paddingTop + paddingBottom + lp.topMargin + lp.bottomMargin,
+                lp.height
+            )
+            content.measure(childWSpec, childHSpec)
+            val w = content.measuredWidth + lp.leftMargin + lp.rightMargin + paddingLeft + paddingRight
+            val h = content.measuredHeight + lp.topMargin + lp.bottomMargin + paddingTop + paddingBottom
+            val resolvedW = resolveSize(w, widthMeasureSpec)
+            val resolvedH = resolveSize(h, heightMeasureSpec)
+            ring.measure(
+                MeasureSpec.makeMeasureSpec(resolvedW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(resolvedH, MeasureSpec.EXACTLY)
+            )
+            setMeasuredDimension(resolvedW, resolvedH)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val lp = content.layoutParams as MarginLayoutParams
+            val cl = paddingLeft + lp.leftMargin
+            val ct = paddingTop + lp.topMargin
+            content.layout(cl, ct, cl + content.measuredWidth, ct + content.measuredHeight)
+            ring.layout(0, 0, right - left, bottom - top)
+        }
+    }
+
+    /** ScrollView com recorte estrito nas bordas para nunca vazar sobre cabeçalho ou rodapé. */
+    fun makeScrollPane(context: Context, weight: Float = 1f): ScrollView =
+        ScrollView(context).apply {
+            clipChildren = true
+            clipToPadding = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = if (weight > 0f) {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
+            } else {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+        }
+
+    /**
+     * Scaffold padrão Switch 2 com cabeçalho/rodapé opacos e corpo estritamente recortado.
+     * Suporta avatar circular no cabeçalho (Perfil / Editar Ícone / Personagem / Cor de Fundo).
+     */
     fun buildScaffold(
         context: Context,
         title: String,
@@ -232,6 +308,7 @@ object Switch2UiKit {
             Triple("A", "OK", null)
         ),
         radialReveal: Boolean = false,
+        headerAvatar: Pair<Bitmap?, Int>? = null,
         onClose: () -> Unit
     ): Triple<Dialog, LinearLayout, Palette> {
         val p = palette(context)
@@ -239,26 +316,56 @@ object Switch2UiKit {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(p.bg)
-            setPadding(px(context, 22f), px(context, 12f), px(context, 22f), px(context, 8f))
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
 
-        // Cabeçalho fixo
+        // Cabeçalho opaco e elevado
+        val headerWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.bg)
+            setPadding(px(context, 22f), px(context, 10f), px(context, 22f), 0)
+            elevation = px(context, 6f).toFloat()
+            clipChildren = true
+            clipToPadding = true
+        }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(context, 2f), 0, px(context, 2f), px(context, 9f))
         }
-        header.addView(View(context).apply {
-            background = GradientDrawable().apply {
-                setColor(p.accent)
-                cornerRadius = px(context, 3f).toFloat()
+        if (headerAvatar != null) {
+            val avCard = MaterialCardView(context).apply {
+                radius = px(context, 15f).toFloat()
+                cardElevation = 0f
+                setCardBackgroundColor(headerAvatar.second)
+                strokeWidth = px(context, 1f)
+                strokeColor = Color.argb(40, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(px(context, 30f), px(context, 30f)).apply {
+                    rightMargin = px(context, 10f)
+                }
             }
-            layoutParams = LinearLayout.LayoutParams(px(context, 5f), px(context, 21f)).apply {
-                rightMargin = px(context, 10f)
+            val avImg = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                if (headerAvatar.first != null) setImageBitmap(headerAvatar.first)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
             }
-        })
+            avCard.addView(avImg)
+            header.addView(avCard)
+        } else {
+            header.addView(View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(p.accent)
+                    cornerRadius = px(context, 3f).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(px(context, 5f), px(context, 21f)).apply {
+                    rightMargin = px(context, 10f)
+                }
+            })
+        }
         header.addView(TextView(context).apply {
             text = title
             textSize = 18.5f
@@ -266,29 +373,35 @@ object Switch2UiKit {
             setTextColor(p.text)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        root.addView(header)
-        root.addView(View(context).apply {
+        headerWrap.addView(header)
+        headerWrap.addView(View(context).apply {
             setBackgroundColor(p.divider)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f)).apply {
-                bottomMargin = px(context, 8f)
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f))
         })
+        root.addView(headerWrap)
 
-        // Corpo flexível
+        // Corpo estritamente recortado (conteúdo rolado NUNCA sangra no cabeçalho ou rodapé)
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
+            setPadding(px(context, 22f), px(context, 8f), px(context, 22f), px(context, 6f))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         root.addView(body)
 
-        // Rodapé fixo com badges circulares pretos autênticos
-        root.addView(View(context).apply {
+        // Rodapé opaco e elevado com badges circulares autênticos
+        val footerWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.bg)
+            setPadding(px(context, 22f), 0, px(context, 22f), px(context, 8f))
+            elevation = px(context, 6f).toFloat()
+            clipChildren = true
+            clipToPadding = true
+        }
+        footerWrap.addView(View(context).apply {
             setBackgroundColor(p.divider)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f)).apply {
-                topMargin = px(context, 6f)
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(context, 1f))
         })
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -308,7 +421,7 @@ object Switch2UiKit {
                     context = context,
                     glyph = glyph,
                     label = label,
-                    isShoulder = glyph.contains("/"),
+                    isShoulder = glyph.contains("/") || glyph == "L" || glyph == "R",
                     onClick = cb ?: if (glyph == "B") {
                         {
                             ConsoleSoundManager.playBack()
@@ -319,33 +432,31 @@ object Switch2UiKit {
                 )
             )
         }
-        root.addView(footer)
+        footerWrap.addView(footer)
+        root.addView(footerWrap)
 
         dialog.setContentView(root)
         animateOverlayEnter(root, radialAlbumReveal = radialReveal)
         return Triple(dialog, body, p)
     }
 
-    /** Card/Linha Switch 2 com fundo surface limpo, bordas 13dp e anel ciano animado. */
+    /** Card/Linha Switch 2 com fundo surface limpo, RingFrameLayout exato e borda sutil opcional. */
     fun makeRingRow(
         context: Context,
         title: String,
         subtitle: String?,
         rightView: View?,
+        leftView: View? = null,
+        titleColor: Int? = null,
+        strokeColor: Int? = null,
+        cardBgColor: Int? = null,
+        cornerDp: Float = 13f,
         onClick: () -> Unit
     ): Triple<FrameLayout, Switch2FocusRingView, LinearLayout> {
         val p = palette(context)
-        val wrap = FrameLayout(context).apply {
-            clipChildren = false
-            clipToPadding = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = px(context, 5f) }
-        }
         val ring = Switch2FocusRingView(context).apply {
-            cornerRadiusDp = 15f
-            strokeWidthDp = 2.9f
+            cornerRadiusDp = cornerDp + 2f
+            strokeWidthDp = 2.8f
             visibility = View.INVISIBLE
         }
         val card = LinearLayout(context).apply {
@@ -353,15 +464,18 @@ object Switch2UiKit {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(context, 16f), px(context, 12f), px(context, 16f), px(context, 12f))
             background = GradientDrawable().apply {
-                setColor(p.surface)
-                cornerRadius = px(context, 13f).toFloat()
+                setColor(cardBgColor ?: p.surface)
+                cornerRadius = px(context, cornerDp).toFloat()
+                val sc = strokeColor ?: if (p.isDark) Color.argb(24, 255, 255, 255) else Color.argb(20, 0, 0, 0)
+                setStroke(px(context, 1f), sc)
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(px(context, 4f), px(context, 4f), px(context, 4f), px(context, 4f)) }
+            ).apply { setMargins(px(context, 4f), px(context, 3f), px(context, 4f), px(context, 3f)) }
             setOnClickListener { onClick() }
         }
+        if (leftView != null) card.addView(leftView)
         val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -370,7 +484,7 @@ object Switch2UiKit {
             text = title
             textSize = 14.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(p.text)
+            setTextColor(titleColor ?: p.text)
         })
         if (!subtitle.isNullOrBlank()) {
             textCol.addView(TextView(context).apply {
@@ -382,12 +496,16 @@ object Switch2UiKit {
         card.addView(textCol)
         if (rightView != null) card.addView(rightView)
 
-        wrap.addView(ring)
-        wrap.addView(card)
+        val wrap = RingFrameLayout(context, ring, card).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = px(context, 4f) }
+        }
         return Triple(wrap, ring, card)
     }
 
-    /** Toggle animado em pílula estilo Nintendo Switch 2 (substitui MaterialSwitch feio). */
+    /** Toggle animado em pílula estilo Nintendo Switch 2. */
     class Switch2ToggleView(context: Context, initialChecked: Boolean = false) : View(context) {
         private val p = palette(context)
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -414,9 +532,7 @@ object Switch2UiKit {
             }
 
         init {
-            val w = px(context, 48f)
-            val h = px(context, 26f)
-            layoutParams = LinearLayout.LayoutParams(w, h)
+            layoutParams = LinearLayout.LayoutParams(px(context, 48f), px(context, 26f))
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -438,6 +554,82 @@ object Switch2UiKit {
             val cx = pad + thumbR + (w - pad * 2f - thumbR * 2f) * progress
             canvas.drawCircle(cx, h / 2f + px(context, 1f), thumbR, shadowPaint)
             canvas.drawCircle(cx, h / 2f, thumbR, thumbPaint)
+        }
+    }
+
+    /** Controle deslizante nativo estilo Switch 2 (trilha azul + polegar circular limpo, zero roxo!). */
+    class Switch2SliderView(
+        context: Context,
+        private val minVal: Int = 0,
+        private val maxVal: Int = 50,
+        initialVal: Int = 10,
+        private val onChange: (Int) -> Unit
+    ) : View(context) {
+        private val p = palette(context)
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.accent }
+        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.accent }
+        private val thumbRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val rect = RectF()
+
+        var value: Int = initialVal.coerceIn(minVal, maxVal)
+            set(v) {
+                val c = v.coerceIn(minVal, maxVal)
+                if (field != c) {
+                    field = c
+                    invalidate()
+                }
+            }
+
+        init {
+            minimumHeight = px(context, 28f)
+        }
+
+        private fun ratio(): Float =
+            if (maxVal <= minVal) 0f else (value - minVal).toFloat() / (maxVal - minVal).toFloat()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val thumbR = px(context, 9f).toFloat()
+            val trackH = px(context, 5.5f).toFloat()
+            val left = thumbR + px(context, 1f)
+            val right = (w - thumbR - px(context, 1f)).coerceAtLeast(left + 1f)
+            val cy = h / 2f
+            val tx = left + (right - left) * ratio()
+
+            trackPaint.color = if (p.isDark) Color.parseColor("#474B57") else Color.parseColor("#D5D8DF")
+            rect.set(left, cy - trackH / 2f, right, cy + trackH / 2f)
+            canvas.drawRoundRect(rect, trackH / 2f, trackH / 2f, trackPaint)
+
+            rect.set(left, cy - trackH / 2f, tx.coerceAtLeast(left), cy + trackH / 2f)
+            canvas.drawRoundRect(rect, trackH / 2f, trackH / 2f, fillPaint)
+
+            canvas.drawCircle(tx, cy, thumbR + px(context, 1.5f), thumbRingPaint)
+            canvas.drawCircle(tx, cy, thumbR, thumbPaint)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val thumbR = px(context, 9f).toFloat()
+                    val left = thumbR + px(context, 1f)
+                    val right = (width - thumbR - px(context, 1f)).coerceAtLeast(left + 1f)
+                    val t = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
+                    val next = (minVal + t * (maxVal - minVal)).roundToInt()
+                    if (next != value) {
+                        value = next
+                        onChange(next)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
         }
     }
 }

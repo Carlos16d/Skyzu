@@ -16,9 +16,8 @@ import java.util.UUID
 
 /**
  * Gerenciador de Perfis Multi-Conta + Papéis de Parede do Skyzu Switch 2.
- * 100% compatível com todas as chamadas originais de ProfileManager no MainActivity.kt
- * e adiciona: criar/trocar/excluir contas, 12 cores de fundo, 171 avatares em assets/avatars/
- * e plano de fundo estático ou dinâmico.
+ * 100% compatível com todas as chamadas originais de ProfileManager no MainActivity.kt.
+ * Inclui paleta completa de 48 cores Switch 2 e opção de sombra do avatar.
  */
 object ProfileManager {
     private const val PREFS = "skyzu_console_prefs"
@@ -28,6 +27,7 @@ object ProfileManager {
     private const val KEY_WALLPAPER_PRESET = "wallpaper_preset"
     private const val KEY_WALLPAPER_DYNAMIC = "wallpaper_dynamic"
     private const val KEY_WALLPAPER_CUSTOM = "wallpaper_custom_enabled"
+    private const val KEY_AVATAR_SHADOW = "profile_avatar_shadow"
 
     // Mantidos por compatibilidade caso algum código leia diretamente
     private const val KEY_NAME = "profile_name"
@@ -43,19 +43,32 @@ object ProfileManager {
         val useCustomPhoto: Boolean = false
     )
 
+    /** Paleta completa Switch 2 (8 linhas x 6 colunas = 48 cores organizadas por tom). */
     val avatarBgColors = listOf(
-        Color.parseColor("#E53935"),
-        Color.parseColor("#1E88E5"),
-        Color.parseColor("#43A047"),
-        Color.parseColor("#FDD835"),
-        Color.parseColor("#8E24AA"),
-        Color.parseColor("#FB8C00"),
-        Color.parseColor("#00ACC1"),
-        Color.parseColor("#EC407A"),
-        Color.parseColor("#5C6BC0"),
-        Color.parseColor("#26A69A"),
-        Color.parseColor("#FFFFFF"),
-        Color.parseColor("#1E1E24")
+        // Linha 1: Rosas & Vermelhos
+        Color.parseColor("#FFCDD2"), Color.parseColor("#FF6B81"), Color.parseColor("#FF3B4E"),
+        Color.parseColor("#E60012"), Color.parseColor("#A4000F"), Color.parseColor("#5C0009"),
+        // Linha 2: Corais & Laranjas
+        Color.parseColor("#FFCCBC"), Color.parseColor("#FF8A65"), Color.parseColor("#FF5C28"),
+        Color.parseColor("#E64A19"), Color.parseColor("#B5370D"), Color.parseColor("#611A05"),
+        // Linha 3: Âmbar & Dourados
+        Color.parseColor("#FFE0B2"), Color.parseColor("#FFB74D"), Color.parseColor("#FF9800"),
+        Color.parseColor("#EF7B00"), Color.parseColor("#B35300"), Color.parseColor("#5D2B00"),
+        // Linha 4: Amarelos & Limão
+        Color.parseColor("#FFF9C4"), Color.parseColor("#FFE066"), Color.parseColor("#FFC400"),
+        Color.parseColor("#FFA000"), Color.parseColor("#B27400"), Color.parseColor("#5E3D00"),
+        // Linha 5: Verdes & Esmeralda
+        Color.parseColor("#C8E6C9"), Color.parseColor("#66BB6A"), Color.parseColor("#2EC95B"),
+        Color.parseColor("#00A651"), Color.parseColor("#007236"), Color.parseColor("#003D1C"),
+        // Linha 6: Cianos & Azuis-Piscina
+        Color.parseColor("#B2EBF2"), Color.parseColor("#4DD0E1"), Color.parseColor("#00C2E0"),
+        Color.parseColor("#0097B2"), Color.parseColor("#00697D"), Color.parseColor("#003844"),
+        // Linha 7: Azuis & Índigo
+        Color.parseColor("#BBDEFB"), Color.parseColor("#5CA8FF"), Color.parseColor("#1E88E5"),
+        Color.parseColor("#0A66E0"), Color.parseColor("#0A3EA1"), Color.parseColor("#07225A"),
+        // Linha 8: Roxos, Violetas & Neutros
+        Color.parseColor("#E1BEE7"), Color.parseColor("#AB47BC"), Color.parseColor("#7E3AF2"),
+        Color.parseColor("#FFFFFF"), Color.parseColor("#7D838F"), Color.parseColor("#18191F")
     )
 
     fun listAssetAvatars(context: Context): List<String> = try {
@@ -71,6 +84,32 @@ object ProfileManager {
         context.assets.open("avatars/$filename").use { BitmapFactory.decodeStream(it) }
     } catch (_: Exception) {
         null
+    }
+
+    fun getAvatarBitmap(context: Context, account: ProfileAccount = getActiveAccount(context)): Bitmap? {
+        if (account.useCustomPhoto) {
+            val file = File(context.filesDir, "user_avatar_${account.id}.png")
+            val legacy = File(context.filesDir, "user_avatar.png")
+            val target = if (file.exists()) file else legacy
+            if (target.exists()) {
+                BitmapFactory.decodeFile(target.absolutePath)?.let { return it }
+            }
+        }
+        return loadAssetAvatar(context, account.avatarAsset)
+    }
+
+    fun isAvatarShadowEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AVATAR_SHADOW, true)
+
+    fun setAvatarShadowEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_AVATAR_SHADOW, enabled)
+            .apply()
+    }
+
+    fun applyAvatarShadow(context: Context, cardView: MaterialCardView?, enabled: Boolean = isAvatarShadowEnabled(context)) {
+        val density = context.resources.displayMetrics.density
+        cardView?.cardElevation = if (enabled) 5f * density else 0f
     }
 
     private fun defaultAsset(context: Context): String =
@@ -89,7 +128,7 @@ object ProfileManager {
                         id = o.optString("id", UUID.randomUUID().toString()),
                         name = o.optString("name", "Jogador ${i + 1}"),
                         avatarAsset = o.optString("avatarAsset", defaultAsset(context)),
-                        bgColor = o.optInt("bgColor", avatarBgColors[i % avatarBgColors.size]),
+                        bgColor = o.optInt("bgColor", Color.parseColor("#E60012")),
                         useCustomPhoto = o.optBoolean("useCustomPhoto", false)
                     )
                 }
@@ -98,7 +137,7 @@ object ProfileManager {
         if (list.isEmpty()) {
             val legacyName = prefs.getString(KEY_NAME, "Jogador 1") ?: "Jogador 1"
             val legacyAsset = prefs.getString(KEY_AVATAR_ASSET, defaultAsset(context)) ?: defaultAsset(context)
-            val legacyBg = prefs.getInt(KEY_AVATAR_BG, avatarBgColors[1])
+            val legacyBg = prefs.getInt(KEY_AVATAR_BG, Color.parseColor("#E60012"))
             val legacyCustom = prefs.getBoolean(KEY_CUSTOM_PHOTO, false)
             list += ProfileAccount("default", legacyName, legacyAsset, legacyBg, legacyCustom)
             saveAccounts(context, list, "default")
@@ -144,11 +183,19 @@ object ProfileManager {
         val list = getAccounts(context)
         val avatars = listAssetAvatars(context)
         val nextAvatar = if (avatars.isNotEmpty()) avatars[list.size % avatars.size] else defaultAsset(context)
+        val defaultPalette = listOf(
+            Color.parseColor("#E60012"),
+            Color.parseColor("#0A66E0"),
+            Color.parseColor("#00A651"),
+            Color.parseColor("#FF9800"),
+            Color.parseColor("#7E3AF2"),
+            Color.parseColor("#FF3B4E")
+        )
         val acc = ProfileAccount(
             id = UUID.randomUUID().toString(),
             name = name.ifBlank { "Jogador ${list.size + 1}" },
             avatarAsset = nextAvatar,
-            bgColor = avatarBgColors[list.size % avatarBgColors.size],
+            bgColor = defaultPalette[list.size % defaultPalette.size],
             useCustomPhoto = false
         )
         list += acc
@@ -271,6 +318,7 @@ object ProfileManager {
 
     fun applyAccountAvatar(context: Context, account: ProfileAccount, imageView: ImageView, cardView: MaterialCardView? = null) {
         cardView?.setCardBackgroundColor(account.bgColor)
+        applyAvatarShadow(context, cardView)
         if (account.useCustomPhoto) {
             val file = File(context.filesDir, "user_avatar_${account.id}.png")
             val legacy = File(context.filesDir, "user_avatar.png")
@@ -295,11 +343,12 @@ object ProfileManager {
         applyAccountAvatar(context, getActiveAccount(context), imageView, cardView)
     }
 
-    // Preferências de Controle Switch 2 (Pro 2 / Joy-Con E / Joy-Con D + Dead Zones)
+    // Preferências de Controle Switch 2 (Pro 2 / Joy-Con E / Joy-Con D + Dead Zones + Vibração HD)
     private const val KEY_CTRL_MODE = "ctrl_mode_idx"
     private const val KEY_DEADZONE_L = "ctrl_deadzone_left"
     private const val KEY_DEADZONE_R = "ctrl_deadzone_right"
     private const val KEY_DEADZONE_TRIG = "ctrl_deadzone_trigger"
+    private const val KEY_HD_RUMBLE = "ctrl_hd_rumble"
 
     fun getControllerMode(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_CTRL_MODE, 0)
@@ -309,24 +358,31 @@ object ProfileManager {
     }
 
     fun getStickDeadZoneLeft(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_L, 12)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_L, 10)
 
     fun setStickDeadZoneLeft(context: Context, pct: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_L, pct.coerceIn(0, 45)).apply()
     }
 
     fun getStickDeadZoneRight(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_R, 12)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_R, 10)
 
     fun setStickDeadZoneRight(context: Context, pct: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_R, pct.coerceIn(0, 45)).apply()
     }
 
     fun getTriggerDeadZone(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_TRIG, 8)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DEADZONE_TRIG, 10)
 
     fun setTriggerDeadZone(context: Context, pct: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DEADZONE_TRIG, pct.coerceIn(0, 45)).apply()
+    }
+
+    fun isHdRumbleEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HD_RUMBLE, true)
+
+    fun setHdRumbleEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HD_RUMBLE, enabled).apply()
     }
 
     fun getFriendCode(context: Context): String {
