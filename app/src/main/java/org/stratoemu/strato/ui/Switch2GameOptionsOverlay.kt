@@ -240,12 +240,13 @@ object Switch2GameOptionsOverlay {
             context,
             "+ Instalar Update ou DLC (.nsp)",
             "Seleciona arquivo NSP no armazenamento do aparelho",
-            TextView(context).apply { text = "Abrir ›"; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent) }
-        ) {
-            ConsoleSoundManager.playSelect()
-            dialog.dismiss()
-            callbacks.onPickUpdateNsp(game)
-        }
+            TextView(context).apply { text = "Abrir ›"; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.accent) },
+            onClick = {
+                ConsoleSoundManager.playSelect()
+                dialog.dismiss()
+                callbacks.onPickUpdateNsp(game)
+            }
+        )
         col.addView(addWrap); rings += addRing
         actions += {
             ConsoleSoundManager.playSelect()

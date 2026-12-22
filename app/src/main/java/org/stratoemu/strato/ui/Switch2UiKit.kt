@@ -249,7 +249,10 @@ object Switch2UiKit {
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val lp = content.layoutParams as MarginLayoutParams
+            val lp = (content.layoutParams as? MarginLayoutParams)
+                ?: MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).also {
+                    content.layoutParams = it
+                }
             val childWSpec = getChildMeasureSpec(
                 widthMeasureSpec,
                 paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
@@ -273,9 +276,9 @@ object Switch2UiKit {
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            val lp = content.layoutParams as MarginLayoutParams
-            val cl = paddingLeft + lp.leftMargin
-            val ct = paddingTop + lp.topMargin
+            val lp = content.layoutParams as? MarginLayoutParams
+            val cl = paddingLeft + (lp?.leftMargin ?: 0)
+            val ct = paddingTop + (lp?.topMargin ?: 0)
             content.layout(cl, ct, cl + content.measuredWidth, ct + content.measuredHeight)
             ring.layout(0, 0, right - left, bottom - top)
         }
@@ -446,12 +449,12 @@ object Switch2UiKit {
         title: String,
         subtitle: String?,
         rightView: View?,
+        onClick: () -> Unit,
         leftView: View? = null,
         titleColor: Int? = null,
         strokeColor: Int? = null,
         cardBgColor: Int? = null,
-        cornerDp: Float = 13f,
-        onClick: () -> Unit
+        cornerDp: Float = 13f
     ): Triple<FrameLayout, Switch2FocusRingView, LinearLayout> {
         val p = palette(context)
         val ring = Switch2FocusRingView(context).apply {

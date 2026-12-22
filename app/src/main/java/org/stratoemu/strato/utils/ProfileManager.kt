@@ -349,6 +349,8 @@ object ProfileManager {
     private const val KEY_DEADZONE_R = "ctrl_deadzone_right"
     private const val KEY_DEADZONE_TRIG = "ctrl_deadzone_trigger"
     private const val KEY_HD_RUMBLE = "ctrl_hd_rumble"
+    private const val KEY_FACE_LAYOUT = "ctrl_face_layout"
+    private const val KEY_AUTO_MAP = "ctrl_auto_map"
 
     fun getControllerMode(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_CTRL_MODE, 0)
@@ -383,6 +385,20 @@ object ProfileManager {
 
     fun setHdRumbleEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HD_RUMBLE, enabled).apply()
+    }
+
+    fun getControllerFaceLayout(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_FACE_LAYOUT, 1)
+
+    fun setControllerFaceLayout(context: Context, idx: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_FACE_LAYOUT, idx.coerceIn(0, 1)).apply()
+    }
+
+    fun isAutoMapControllersEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_MAP, true)
+
+    fun setAutoMapControllersEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_MAP, enabled).apply()
     }
 
     fun getFriendCode(context: Context): String {

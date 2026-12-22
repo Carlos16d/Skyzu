@@ -130,7 +130,7 @@ object ConsoleMenuOverlay {
             ConsoleSoundManager.playMove(if (delta > 0) 0.25f else -0.25f)
             onChanged(idx)
         }
-        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, valueTv) { step(1) }
+        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, valueTv, onClick = { step(1) })
         val row = FocusRow(ring, wrap, { step(1) }, { step(-1) }, { step(1) })
         return Triple(row, { step(-1) }, { step(1) })
     }
@@ -293,7 +293,7 @@ object ConsoleMenuOverlay {
             ConsoleSoundManager.playMove(if (delta > 0) 0.2f else -0.2f)
             onChanged(current)
         }
-        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, rightBox) { adjust(step) }
+        val (wrap, ring, _) = Switch2UiKit.makeRingRow(context, title, subtitle, rightBox, onClick = { adjust(step) })
         return FocusRow(ring, wrap, { adjust(step) }, { adjust(-step) }, { adjust(step) })
     }
 
@@ -1604,9 +1604,9 @@ object ConsoleMenuOverlay {
         leftCol.addView(consoleCard)
 
         // Linha 1: Modo de Controle
-        val (modeWrap, modeRing, _) = Switch2UiKit.makeRingRow(context, "Modo de Controle", null, modeValTv) {
+        val (modeWrap, modeRing, _) = Switch2UiKit.makeRingRow(context, "Modo de Controle", null, modeValTv, onClick = {
             modeIdx = (modeIdx + 1) % 3; ConsoleSoundManager.playMove(0.25f); updateModeTabs()
-        }
+        })
         rows += FocusRow(
             ring = modeRing,
             view = modeWrap,
@@ -1618,9 +1618,9 @@ object ConsoleMenuOverlay {
         // Linha 2: Layout dos Botões
         rows += makeValueCycleRow(
             context, "Layout dos Botões", null,
-            arrayOf("Xbox", "Nintendo"), appSettings.controllerFaceLayout.coerceIn(0, 1),
+            arrayOf("Xbox", "Nintendo"), ProfileManager.getControllerFaceLayout(context).coerceIn(0, 1),
             compactText = true
-        ) { appSettings.controllerFaceLayout = it }.first
+        ) { ProfileManager.setControllerFaceLayout(context, it) }.first
 
         // Linha 3: Mapear Botões e Dead Zone (<Modo>) -> Configurar ›
         val cfgRow = makeActionRow(context, "Mapear Botões e Dead Zone (${fullNames[modeIdx]})", null, "Configurar ›") {
@@ -1637,8 +1637,8 @@ object ConsoleMenuOverlay {
         rows += cfgRow
 
         // Linha 4: Detectar Controle Auto
-        rows += makeToggleRow(context, "Detectar Controle Auto", null, appSettings.autoMapControllers, showStateLabel = true) {
-            appSettings.autoMapControllers = it
+        rows += makeToggleRow(context, "Detectar Controle Auto", null, ProfileManager.isAutoMapControllersEnabled(context), showStateLabel = true) {
+            ProfileManager.setAutoMapControllersEnabled(context, it)
         }
 
         // Linha 5: Botões na Tela
@@ -1753,7 +1753,6 @@ object ConsoleMenuOverlay {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { rightMargin = px(context, 5f) }
-                setOnClickListener { modeIdx = i; ConsoleSoundManager.playMove(); onModeChanged(modeIdx) }
             }
             topRow.addView(tv)
             tabBtns += tv
@@ -1876,10 +1875,10 @@ object ConsoleMenuOverlay {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            lateinit var slider: Switch2UiKit.Switch2SliderView
+            var slider: Switch2UiKit.Switch2SliderView? = null
             fun applyVal(v: Int) {
                 cur = v.coerceIn(0, 45)
-                slider.value = cur
+                slider?.value = cur
                 pctTv.text = "$cur%"
                 onVal(cur)
             }
@@ -1890,15 +1889,16 @@ object ConsoleMenuOverlay {
                 layoutParams = LinearLayout.LayoutParams(px(context, 28f), px(context, 26f))
                 setOnClickListener { ConsoleSoundManager.playMove(if (delta > 0) 0.15f else -0.15f); applyVal(cur + delta) }
             }
-            slider = Switch2UiKit.Switch2SliderView(context, 0, 45, cur) { v ->
+            val sliderView = Switch2UiKit.Switch2SliderView(context, 0, 45, cur) { v ->
                 cur = v; pctTv.text = "$cur%"; onVal(cur)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, px(context, 28f), 1f).apply {
                     leftMargin = px(context, 8f); rightMargin = px(context, 8f)
                 }
             }
+            slider = sliderView
             ctrlRow.addView(stepBtn("−", -5))
-            ctrlRow.addView(slider)
+            ctrlRow.addView(sliderView)
             ctrlRow.addView(stepBtn("+", 5))
             card.addView(ctrlRow)
 
