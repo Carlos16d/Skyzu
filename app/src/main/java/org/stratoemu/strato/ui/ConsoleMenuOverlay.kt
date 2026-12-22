@@ -721,7 +721,7 @@ object ConsoleMenuOverlay {
                                 maxLines = 1
                             })
                             colText.addView(TextView(context).apply {
-                                text = g.version.ifBlank { "Instalado no console" }
+                                text = g.version.orEmpty().ifBlank { "Instalado no console" }
                                 textSize = 12f
                                 setTextColor(p.muted)
                             })
@@ -1618,9 +1618,9 @@ object ConsoleMenuOverlay {
         // Linha 2: Layout dos Botões
         rows += makeValueCycleRow(
             context, "Layout dos Botões", null,
-            arrayOf("Xbox", "Nintendo"), ProfileManager.getControllerFaceLayout(context).coerceIn(0, 1),
+            arrayOf("Xbox", "Nintendo"), appSettings.controllerFaceLayout.coerceIn(0, 1),
             compactText = true
-        ) { ProfileManager.setControllerFaceLayout(context, it) }.first
+        ) { appSettings.controllerFaceLayout = it }.first
 
         // Linha 3: Mapear Botões e Dead Zone (<Modo>) -> Configurar ›
         val cfgRow = makeActionRow(context, "Mapear Botões e Dead Zone (${fullNames[modeIdx]})", null, "Configurar ›") {
@@ -1637,8 +1637,8 @@ object ConsoleMenuOverlay {
         rows += cfgRow
 
         // Linha 4: Detectar Controle Auto
-        rows += makeToggleRow(context, "Detectar Controle Auto", null, ProfileManager.isAutoMapControllersEnabled(context), showStateLabel = true) {
-            ProfileManager.setAutoMapControllersEnabled(context, it)
+        rows += makeToggleRow(context, "Detectar Controle Auto", null, appSettings.autoMapControllers, showStateLabel = true) {
+            appSettings.autoMapControllers = it
         }
 
         // Linha 5: Botões na Tela
