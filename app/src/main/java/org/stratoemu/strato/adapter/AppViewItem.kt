@@ -71,8 +71,24 @@ class AppViewItem(
         val selected = isSelectedProvider(item)
 
         binding.textTitle.text = item.title
+        binding.textTitle.isVisible = false
         binding.textFocusedLabel.text = item.title
-        binding.textFocusedLabel.isVisible = selected
+        binding.textFocusedLabel.animate().cancel()
+        if (selected) {
+            if (binding.textFocusedLabel.visibility != View.VISIBLE) {
+                binding.textFocusedLabel.alpha = 0f
+                binding.textFocusedLabel.translationY = 4f * binding.root.resources.displayMetrics.density
+                binding.textFocusedLabel.visibility = View.VISIBLE
+            }
+            binding.textFocusedLabel.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(150L)
+                .start()
+        } else {
+            binding.textFocusedLabel.visibility = View.INVISIBLE
+            binding.textFocusedLabel.alpha = 0f
+        }
         binding.textVersion.text = item.version
         binding.textAuthor.text = item.author
         binding.icon.setImageBitmap(item.bitmapIcon)
@@ -80,17 +96,17 @@ class AppViewItem(
         val ring = binding.selectionRing
         ring.isCircle = false
         ring.cornerRadiusDp = 12f
-        ring.strokeWidthDp = 2.8f
+        ring.strokeWidthDp = 2.9f
         ring.showWhiteInnerRim = true
         ring.visibility = if (selected) View.VISIBLE else View.INVISIBLE
 
-        val targetScale = if (selected) 1.035f else 1.0f
+        val targetScale = if (selected) 1.045f else 1.0f
         binding.itemCardContainer.animate().cancel()
         binding.itemCardContainer.animate()
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(150L)
-            .setInterpolator(OvershootInterpolator(1.25f))
+            .setDuration(160L)
+            .setInterpolator(OvershootInterpolator(1.3f))
             .start()
 
         binding.itemClickLayout.setOnClickListener {

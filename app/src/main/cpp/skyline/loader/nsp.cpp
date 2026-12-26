@@ -105,18 +105,36 @@ namespace skyline::loader {
         };
 
         std::shared_ptr<vfs::Backing> icon{};
-        // 1) Requested language (exact match)
-        icon = tryOpenIcon(fmt::format("icon_{}.dat", language::ToString(language)));
-        // 2) First supported title language (fixed: wrap with language::ToString)
+        // 1) Requested language (normalize BrazilianPortuguese -> Portuguese)
+        auto normalizedLang = (language == language::ApplicationLanguage::BrazilianPortuguese)
+            ? language::ApplicationLanguage::Portuguese
+            : language;
+        icon = tryOpenIcon(fmt::format("icon_{}.dat", language::ToString(normalizedLang)));
+        // 2) Western fallback order before first-supported (which is often Japanese/Chinese)
+        if (!icon) {
+            static constexpr const char *fallbackIcons[] = {
+                "icon_Portuguese.dat",
+                "icon_AmericanEnglish.dat",
+                "icon_BritishEnglish.dat",
+                "icon_LatinAmericanSpanish.dat",
+                "icon_Spanish.dat",
+                "icon_French.dat",
+                "icon_German.dat",
+                "icon_Italian.dat",
+            };
+            for (const char *name : fallbackIcons) {
+                icon = tryOpenIcon(name);
+                if (icon)
+                    break;
+            }
+        }
+        // 3) First supported title language
         if (!icon && nacp && nacp->supportedTitleLanguages != 0) {
             icon = tryOpenIcon(fmt::format("icon_{}.dat", language::ToString(nacp->GetFirstSupportedTitleLanguage())));
         }
-        // 3) Common default fallbacks
-        if (!icon)
-            icon = tryOpenIcon("icon_AmericanEnglish.dat");
+        // 4) Japanese last resort before arbitrary icon_*.dat
         if (!icon)
             icon = tryOpenIcon("icon_Japanese.dat");
-        // 4) Last resort: pick the first non-empty icon_*.dat present in control RomFS
         if (!icon) {
             for (const auto &entry : controlRomFs->fileMap) {
                 if (entry.first.starts_with("icon_") && entry.first.ends_with(".dat")) {

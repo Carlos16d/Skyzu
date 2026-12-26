@@ -17,7 +17,7 @@ import java.util.UUID
 /**
  * Gerenciador de Perfis Multi-Conta + Papéis de Parede do Skyzu Switch 2.
  * 100% compatível com todas as chamadas originais de ProfileManager no MainActivity.kt.
- * Inclui paleta completa de 48 cores Switch 2 e opção de sombra do avatar.
+ * Inclui paleta completa de 96 cores Switch 2 e opção de sombra do avatar.
  */
 object ProfileManager {
     private const val PREFS = "skyzu_console_prefs"
@@ -43,32 +43,56 @@ object ProfileManager {
         val useCustomPhoto: Boolean = false
     )
 
-    /** Paleta completa Switch 2 (8 linhas x 6 colunas = 48 cores organizadas por tom). */
+    /** Paleta completa Nintendo Switch 2 / Web (16 grupos x 6 tons = 96 cores exatas). */
     val avatarBgColors = listOf(
-        // Linha 1: Rosas & Vermelhos
-        Color.parseColor("#FFCDD2"), Color.parseColor("#FF6B81"), Color.parseColor("#FF3B4E"),
-        Color.parseColor("#E60012"), Color.parseColor("#A4000F"), Color.parseColor("#5C0009"),
-        // Linha 2: Corais & Laranjas
-        Color.parseColor("#FFCCBC"), Color.parseColor("#FF8A65"), Color.parseColor("#FF5C28"),
-        Color.parseColor("#E64A19"), Color.parseColor("#B5370D"), Color.parseColor("#611A05"),
-        // Linha 3: Âmbar & Dourados
+        // 1. Coral / Switch Red (6)
+        Color.parseColor("#FFCDD2"), Color.parseColor("#FF6E77"), Color.parseColor("#FF3B47"),
+        Color.parseColor("#E60012"), Color.parseColor("#A80010"), Color.parseColor("#5C000A"),
+        // 2. Vermilion / Tangerine (6)
+        Color.parseColor("#FFCCBC"), Color.parseColor("#FF8A65"), Color.parseColor("#FF5722"),
+        Color.parseColor("#E64A19"), Color.parseColor("#B7330E"), Color.parseColor("#631904"),
+        // 3. Vivid Orange / Apricot (6)
         Color.parseColor("#FFE0B2"), Color.parseColor("#FFB74D"), Color.parseColor("#FF9800"),
-        Color.parseColor("#EF7B00"), Color.parseColor("#B35300"), Color.parseColor("#5D2B00"),
-        // Linha 4: Amarelos & Limão
-        Color.parseColor("#FFF9C4"), Color.parseColor("#FFE066"), Color.parseColor("#FFC400"),
-        Color.parseColor("#FFA000"), Color.parseColor("#B27400"), Color.parseColor("#5E3D00"),
-        // Linha 5: Verdes & Esmeralda
-        Color.parseColor("#C8E6C9"), Color.parseColor("#66BB6A"), Color.parseColor("#2EC95B"),
-        Color.parseColor("#00A651"), Color.parseColor("#007236"), Color.parseColor("#003D1C"),
-        // Linha 6: Cianos & Azuis-Piscina
-        Color.parseColor("#B2EBF2"), Color.parseColor("#4DD0E1"), Color.parseColor("#00C2E0"),
-        Color.parseColor("#0097B2"), Color.parseColor("#00697D"), Color.parseColor("#003844"),
-        // Linha 7: Azuis & Índigo
-        Color.parseColor("#BBDEFB"), Color.parseColor("#5CA8FF"), Color.parseColor("#1E88E5"),
-        Color.parseColor("#0A66E0"), Color.parseColor("#0A3EA1"), Color.parseColor("#07225A"),
-        // Linha 8: Roxos, Violetas & Neutros
-        Color.parseColor("#E1BEE7"), Color.parseColor("#AB47BC"), Color.parseColor("#7E3AF2"),
-        Color.parseColor("#FFFFFF"), Color.parseColor("#7D838F"), Color.parseColor("#18191F")
+        Color.parseColor("#EF6C00"), Color.parseColor("#B54D00"), Color.parseColor("#612700"),
+        // 4. Amber / Gold (6)
+        Color.parseColor("#FFF3C4"), Color.parseColor("#FFD54F"), Color.parseColor("#FFC107"),
+        Color.parseColor("#FFA000"), Color.parseColor("#C27500"), Color.parseColor("#6B3E00"),
+        // 5. Sun Yellow (6)
+        Color.parseColor("#FFF9C4"), Color.parseColor("#FFF176"), Color.parseColor("#FFEB3B"),
+        Color.parseColor("#FDD835"), Color.parseColor("#C9A800"), Color.parseColor("#695600"),
+        // 6. Lime / Neon Green (6)
+        Color.parseColor("#F0F4C3"), Color.parseColor("#DCE775"), Color.parseColor("#C0CA33"),
+        Color.parseColor("#9E9D24"), Color.parseColor("#6B6B0D"), Color.parseColor("#3B3B00"),
+        // 7. Leaf / Mint Green (6)
+        Color.parseColor("#C8E6C9"), Color.parseColor("#81C784"), Color.parseColor("#4CAF50"),
+        Color.parseColor("#2E7D32"), Color.parseColor("#1B5E20"), Color.parseColor("#08300C"),
+        // 8. Teal / Emerald (6)
+        Color.parseColor("#B2DFDB"), Color.parseColor("#4DB6AC"), Color.parseColor("#009688"),
+        Color.parseColor("#00796B"), Color.parseColor("#004D40"), Color.parseColor("#002922"),
+        // 9. Cyan / Joy-Con Aqua (6)
+        Color.parseColor("#B2EBF2"), Color.parseColor("#4DD0E1"), Color.parseColor("#00C8FF"),
+        Color.parseColor("#0097A7"), Color.parseColor("#006064"), Color.parseColor("#003033"),
+        // 10. Sky & Electric Blue (6)
+        Color.parseColor("#90CAF9"), Color.parseColor("#42A5F5"), Color.parseColor("#1E88E5"),
+        Color.parseColor("#0055FF"), Color.parseColor("#0033B3"), Color.parseColor("#00145C"),
+        // 11. Indigo & Royal Blue (6)
+        Color.parseColor("#9FA8DA"), Color.parseColor("#7986CB"), Color.parseColor("#5C6BC0"),
+        Color.parseColor("#3F51B5"), Color.parseColor("#283593"), Color.parseColor("#121858"),
+        // 12. Violet & Grape (6)
+        Color.parseColor("#CE93D8"), Color.parseColor("#9575CD"), Color.parseColor("#7E57C2"),
+        Color.parseColor("#5E35B1"), Color.parseColor("#3D1E82"), Color.parseColor("#1B0B47"),
+        // 13. Orchid & Magenta (6)
+        Color.parseColor("#E1BEE7"), Color.parseColor("#BA68C8"), Color.parseColor("#AB47BC"),
+        Color.parseColor("#8E24AA"), Color.parseColor("#6A1B9A"), Color.parseColor("#38006B"),
+        // 14. Rose & Berry Pink (6)
+        Color.parseColor("#F8BBD0"), Color.parseColor("#F06292"), Color.parseColor("#EC407A"),
+        Color.parseColor("#D81B60"), Color.parseColor("#9E0E45"), Color.parseColor("#52001F"),
+        // 15. Slate / Steel Blue (6)
+        Color.parseColor("#CBD5E1"), Color.parseColor("#94A3B8"), Color.parseColor("#64748B"),
+        Color.parseColor("#475569"), Color.parseColor("#334155"), Color.parseColor("#0F172A"),
+        // 16. Pure White to Obsidian (6)
+        Color.parseColor("#FFFFFF"), Color.parseColor("#D4D4D8"), Color.parseColor("#A1A1AA"),
+        Color.parseColor("#52525B"), Color.parseColor("#27272A"), Color.parseColor("#09090B")
     )
 
     fun listAssetAvatars(context: Context): List<String> = try {
@@ -86,16 +110,49 @@ object ProfileManager {
         null
     }
 
-    fun getAvatarBitmap(context: Context, account: ProfileAccount = getActiveAccount(context)): Bitmap? {
-        if (account.useCustomPhoto) {
+    /**
+     * Renderiza uma sombra projetada real sob a silhueta (canal alfa) do personagem,
+     * idêntica ao CSS `.avatar-shadow img { filter: drop-shadow(2px 4px 3px rgba(0,0,0,0.45)); }`.
+     * Também funciona perfeitamente mesmo sobre temas escuros/OLED e fundos coloridos!
+     */
+    fun renderAvatarWithShadow(source: Bitmap, enabled: Boolean): Bitmap {
+        if (!enabled) return source
+        return try {
+            val w = source.width.coerceAtLeast(1)
+            val h = source.height.coerceAtLeast(1)
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val alphaBmp = source.extractAlpha()
+            val blurRadius = (minOf(w, h) * 0.045f).coerceAtLeast(3f)
+            val dx = w * 0.032f
+            val dy = h * 0.052f
+            val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(145, 0, 0, 0)
+                maskFilter = android.graphics.BlurMaskFilter(blurRadius, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            canvas.drawBitmap(alphaBmp, dx, dy, shadowPaint)
+            alphaBmp.recycle()
+            canvas.drawBitmap(source, 0f, 0f, null)
+            out
+        } catch (_: Exception) {
+            source
+        }
+    }
+
+    fun getAvatarBitmap(
+        context: Context,
+        account: ProfileAccount = getActiveAccount(context),
+        withShadow: Boolean = false
+    ): Bitmap? {
+        val raw = if (account.useCustomPhoto) {
             val file = File(context.filesDir, "user_avatar_${account.id}.png")
             val legacy = File(context.filesDir, "user_avatar.png")
             val target = if (file.exists()) file else legacy
-            if (target.exists()) {
-                BitmapFactory.decodeFile(target.absolutePath)?.let { return it }
-            }
-        }
-        return loadAssetAvatar(context, account.avatarAsset)
+            if (target.exists()) BitmapFactory.decodeFile(target.absolutePath) else null
+        } else {
+            null
+        } ?: loadAssetAvatar(context, account.avatarAsset)
+        return if (raw != null && withShadow) renderAvatarWithShadow(raw, true) else raw
     }
 
     fun isAvatarShadowEnabled(context: Context): Boolean =
@@ -108,8 +165,22 @@ object ProfileManager {
     }
 
     fun applyAvatarShadow(context: Context, cardView: MaterialCardView?, enabled: Boolean = isAvatarShadowEnabled(context)) {
+        if (cardView == null) return
         val density = context.resources.displayMetrics.density
-        cardView?.cardElevation = if (enabled) 5f * density else 0f
+        cardView.cardElevation = if (enabled) 7f * density else 0f
+        cardView.translationZ = if (enabled) 2f * density else 0f
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            cardView.outlineAmbientShadowColor = if (enabled) Color.argb(165, 0, 0, 0) else Color.TRANSPARENT
+            cardView.outlineSpotShadowColor = if (enabled) Color.argb(200, 0, 0, 0) else Color.TRANSPARENT
+        }
+    }
+
+    fun applyAvatarBitmap(context: Context, source: Bitmap?, imageView: ImageView, enabled: Boolean = isAvatarShadowEnabled(context)) {
+        if (source == null) {
+            imageView.setImageResource(R.drawable.ic_avatar_7)
+            return
+        }
+        imageView.setImageBitmap(renderAvatarWithShadow(source, enabled))
     }
 
     private fun defaultAsset(context: Context): String =
@@ -316,24 +387,19 @@ object ProfileManager {
         }
     }
 
-    fun applyAccountAvatar(context: Context, account: ProfileAccount, imageView: ImageView, cardView: MaterialCardView? = null) {
+    fun applyAccountAvatar(
+        context: Context,
+        account: ProfileAccount,
+        imageView: ImageView,
+        cardView: MaterialCardView? = null,
+        shadowOverride: Boolean? = null
+    ) {
+        val shadowOn = shadowOverride ?: isAvatarShadowEnabled(context)
         cardView?.setCardBackgroundColor(account.bgColor)
-        applyAvatarShadow(context, cardView)
-        if (account.useCustomPhoto) {
-            val file = File(context.filesDir, "user_avatar_${account.id}.png")
-            val legacy = File(context.filesDir, "user_avatar.png")
-            val target = if (file.exists()) file else legacy
-            if (target.exists()) {
-                val bmp = BitmapFactory.decodeFile(target.absolutePath)
-                if (bmp != null) {
-                    imageView.setImageBitmap(bmp)
-                    return
-                }
-            }
-        }
-        val bmp = loadAssetAvatar(context, account.avatarAsset)
+        applyAvatarShadow(context, cardView, shadowOn)
+        val bmp = getAvatarBitmap(context, account, withShadow = false)
         if (bmp != null) {
-            imageView.setImageBitmap(bmp)
+            imageView.setImageBitmap(renderAvatarWithShadow(bmp, shadowOn))
         } else {
             imageView.setImageResource(R.drawable.ic_avatar_7)
         }

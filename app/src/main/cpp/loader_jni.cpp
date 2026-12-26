@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <array>
 #include "skyline/crypto/key_store.h"
 #include "skyline/vfs/nca.h"
 #include "skyline/vfs/os_backing.h"
@@ -11,6 +12,63 @@
 #include "skyline/loader/xci.h"
 #include "skyline/loader/nsp.h"
 #include "skyline/jvm.h"
+
+namespace {
+    skyline::language::ApplicationLanguage NormalizeAppLanguage(skyline::u32 sysLangIndex) {
+        using skyline::language::ApplicationLanguage;
+        using skyline::language::SystemLanguage;
+        // Garante compatibilidade exata com language.h: BrazilianPortuguese = 17, Portuguese = 9 (ambos -> appIndex 10 = Portuguese)
+        if (sysLangIndex == static_cast<skyline::u32>(SystemLanguage::BrazilianPortuguese) ||
+            sysLangIndex == static_cast<skyline::u32>(SystemLanguage::Portuguese)) {
+            return ApplicationLanguage::Portuguese;
+        }
+        auto lang = skyline::language::GetApplicationLanguage(static_cast<SystemLanguage>(sysLangIndex));
+        if (lang == ApplicationLanguage::BrazilianPortuguese)
+            return ApplicationLanguage::Portuguese;
+        return lang;
+    }
+
+    skyline::language::ApplicationLanguage ResolveBestTitleLanguage(const skyline::vfs::NACP &nacp, skyline::language::ApplicationLanguage requested) {
+        using skyline::language::ApplicationLanguage;
+        auto hasTitle = [&nacp](ApplicationLanguage lang) -> bool {
+            auto idx = static_cast<size_t>(lang);
+            if (idx >= nacp.nacpContents.titleEntries.size())
+                return false;
+            return ((1u << idx) & nacp.supportedTitleLanguages) != 0 &&
+                nacp.nacpContents.titleEntries[idx].applicationName.front() != '\0';
+        };
+
+        if (hasTitle(requested))
+            return requested;
+
+        const std::array<ApplicationLanguage, 8> fallbacks = {
+            ApplicationLanguage::Portuguese,
+            ApplicationLanguage::AmericanEnglish,
+            ApplicationLanguage::BritishEnglish,
+            ApplicationLanguage::LatinAmericanSpanish,
+            ApplicationLanguage::Spanish,
+            ApplicationLanguage::French,
+            ApplicationLanguage::German,
+            ApplicationLanguage::Italian
+        };
+        for (auto candidate : fallbacks) {
+            if (hasTitle(candidate))
+                return candidate;
+        }
+
+        if (nacp.supportedTitleLanguages != 0) {
+            auto first = nacp.GetFirstSupportedTitleLanguage();
+            if (hasTitle(first))
+                return first;
+        }
+
+        for (size_t i = 0; i < nacp.nacpContents.titleEntries.size(); i++) {
+            if (nacp.nacpContents.titleEntries[i].applicationName.front() != '\0')
+                return static_cast<ApplicationLanguage>(i);
+        }
+        return ApplicationLanguage::AmericanEnglish;
+    }
+}
 
 extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_populate(JNIEnv *env, jobject thiz, jint jformat, jint fd, jstring appFilesPathJstring, jint systemLanguage) {
     skyline::signal::ScopedStackBlocker stackBlocker;
@@ -55,12 +113,58 @@ extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_popul
     jfieldID applicationVersionField{env->GetFieldID(clazz, "applicationVersion", "Ljava/lang/String;")};
 
     if (loader->nacp) {
-        auto language{skyline::language::GetApplicationLanguage(static_cast<skyline::language::SystemLanguage>(systemLanguage))};
-        if (((1 << static_cast<skyline::u32>(language)) & loader->nacp->supportedTitleLanguages) == 0)
-            language = loader->nacp->GetFirstSupportedTitleLanguage();
+        auto requestedLang = NormalizeAppLanguage(static_cast<skyline::u32>(systemLanguage >= 0 ? systemLanguage : 1));
+        auto language = ResolveBestTitleLanguage(*loader->nacp, requestedLang);
+
+        std::string versionStr{loader->nacp->GetApplicationVersion()};
+        bool hasEmbeddedUpdate{};
+        skyline::u32 bestUpdateVersion{};
+        std::string embeddedUpdateDisplay{};
+        int embeddedDlcCount{};
+
+        for (const auto &title : loader->embeddedTitles) {
+            if (title.info.IsAddOnContent()) {
+                embeddedDlcCount++;
+            } else if (title.info.IsUpdate()) {
+                hasEmbeddedUpdate = true;
+                if (title.info.version >= bestUpdateVersion) {
+                    bestUpdateVersion = title.info.version;
+                    try {
+                        auto ctrlBacking = title.OpenContent(skyline::vfs::ContentRecordType::Control);
+                        if (ctrlBacking) {
+                            auto ctrlNca = skyline::vfs::NCA(ctrlBacking, title.keyStore ? title.keyStore : keyStore);
+                            if (ctrlNca.romFs != nullptr) {
+                                auto ctrlRomFs = std::make_shared<skyline::vfs::RomFileSystem>(ctrlNca.romFs);
+                                auto nacpFile = ctrlRomFs->OpenFileUnchecked("control.nacp", {true, false, false});
+                                if (nacpFile) {
+                                    skyline::vfs::NACP updNacp(std::move(nacpFile));
+                                    auto updVer = updNacp.GetApplicationVersion();
+                                    if (!updVer.empty())
+                                        embeddedUpdateDisplay = std::move(updVer);
+                                }
+                            }
+                        }
+                    } catch (const std::exception &) {
+                        // Mantém fallback mesmo se o NCA de controle do update não abrir
+                    }
+                }
+            }
+        }
+
+        if (hasEmbeddedUpdate) {
+            if (!embeddedUpdateDisplay.empty())
+                versionStr = embeddedUpdateDisplay + " (embutido)";
+            else if (!versionStr.empty())
+                versionStr += " (embutido)";
+            else
+                versionStr = "Update embutido";
+        }
+        if (embeddedDlcCount > 0) {
+            versionStr += fmt::format(" (+{} DLC)", embeddedDlcCount);
+        }
 
         env->SetObjectField(thiz, applicationNameField, env->NewStringUTF(loader->nacp->GetApplicationName(language).c_str()));
-        env->SetObjectField(thiz, applicationVersionField, env->NewStringUTF(loader->nacp->GetApplicationVersion().c_str()));
+        env->SetObjectField(thiz, applicationVersionField, env->NewStringUTF(versionStr.c_str()));
         std::string titleIdStr{loader->nacp->GetSaveDataOwnerId()};
         if ((titleIdStr.empty() || titleIdStr == "0000000000000000") && loader->programId != 0) {
             titleIdStr = fmt::format("{:016X}", loader->programId);

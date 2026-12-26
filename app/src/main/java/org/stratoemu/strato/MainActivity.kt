@@ -468,7 +468,11 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     onWallpaperChanged = { binding.consoleWallpaperView.refreshFromPrefs() },
                     onPickWallpaperGallery = { wallpaperImagePicker.launch("image/*") },
                     onOrientationChanged = { applyOrientationPreference() },
-                    onOpenImportHub = { openImportHub() }
+                    onOpenImportHub = { openImportHub() },
+                    onLanguageChanged = {
+                        viewModel.invalidateCache()
+                        if (appSettings.searchLocation.isNotEmpty()) loadRoms(false)
+                    }
                 )
             }
         )
@@ -532,12 +536,15 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             slot.animate().cancel()
             if (animate) {
                 slot.animate().scaleX(targetScale).scaleY(targetScale)
-                    .setDuration(150L)
-                    .setInterpolator(OvershootInterpolator(1.5f))
+                    .setDuration(160L)
+                    .setInterpolator(OvershootInterpolator(1.6f))
                     .start()
             } else {
                 slot.scaleX = targetScale
                 slot.scaleY = targetScale
+            }
+            if (!active) {
+                Switch2DockAnimator.resetIcon(dockButtons[i], i)
             }
         }
 
@@ -852,12 +859,15 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         var label = "Portátil"
         var miniMode = Switch2ControllerArtView.Mode.MINI_PRO
         var activeCount = 0
+        var controllerBatteryPct : Int? = null
 
         for (id in ids) {
             val dev = InputDevice.getDevice(id) ?: continue
+            if (dev.isVirtual) continue
             val isGamepad = (dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                 (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
             if (!isGamepad) continue
+            if (dev.name?.contains("uinput", ignoreCase = true) == true) continue
 
             activeCount++
             val name = dev.name.lowercase()
@@ -877,6 +887,14 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     }
                 }
             }
+            if (controllerBatteryPct == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    val bs = dev.batteryState
+                    if (bs.isPresent && !bs.capacity.isNaN() && bs.capacity >= 0f) {
+                        controllerBatteryPct = (bs.capacity * 100f).toInt().coerceIn(0, 100)
+                    }
+                } catch (_ : Exception) {}
+            }
         }
 
         if (playChime) {
@@ -888,14 +906,45 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         binding.consoleControllerLabel.text = label
         binding.consoleControllerMini.mode = miniMode
 
-        val litCount = activeCount.coerceIn(1, 4)
-        val radiusPx = 2f * resources.displayMetrics.density
+        // 4 LEDs = 25% cada quando controle com bateria está conectado:
+        // 1 LED = 1-25% | 2 LEDs = 26-50% | 3 LEDs = 51-75% | 4 LEDs = 76-100%
+        val litCount : Int
+        val ledColor : Int
+        if (activeCount > 0 && controllerBatteryPct != null) {
+            val pct = controllerBatteryPct
+            litCount = when {
+                pct <= 0 -> 0
+                pct <= 25 -> 1
+                pct <= 50 -> 2
+                pct <= 75 -> 3
+                else -> 4
+            }
+            ledColor = when {
+                pct <= 25 -> Color.parseColor("#EF4444")
+                pct <= 50 -> Color.parseColor("#F59E0B")
+                else -> Color.parseColor("#22C55E")
+            }
+            binding.consoleControllerBattery.text = "$pct%"
+            binding.consoleControllerBattery.setTextColor(ledColor)
+            binding.consoleControllerBattery.isVisible = true
+        } else if (activeCount > 0) {
+            // Controle conectado via USB/sem leitura de bateria
+            litCount = activeCount.coerceIn(1, 4)
+            ledColor = Color.parseColor("#22C55E")
+            binding.consoleControllerBattery.isVisible = false
+        } else {
+            // Nenhum controle externo (modo portátil)
+            litCount = 0
+            ledColor = Color.parseColor("#22C55E")
+            binding.consoleControllerBattery.isVisible = false
+        }
+
+        val offColor = Color.argb(95, 130, 136, 148)
         ctrlLeds.forEachIndexed { i, led ->
             val on = i < litCount
             led.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (on) Color.parseColor("#22C55E") else Color.argb(95, 130, 136, 148))
-                cornerRadius = radiusPx
+                setColor(if (on) ledColor else offColor)
             }
         }
     }
@@ -1078,6 +1127,7 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         applySystemFullscreen()
         applyOrientationPreference()
         refreshProfileUi()
+        updateControllerIndicator(playChime = false)
         binding.consoleWallpaperView.refreshFromPrefs()
         updateWifiStatus()
 
@@ -1086,7 +1136,10 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             return
         }
 
-        if (appSettings.searchLocation.isNotEmpty()) {
+        if (appSettings.refreshRequired && appSettings.searchLocation.isNotEmpty()) {
+            viewModel.invalidateCache()
+            loadRoms(false)
+        } else if (appSettings.searchLocation.isNotEmpty()) {
             viewModel.checkRomHash(
                 Uri.parse(appSettings.searchLocation),
                 EmulationSettings.global.systemLanguage

@@ -36,11 +36,12 @@ class Switch2FocusRingView @JvmOverloads constructor(
             invalidate()
         }
 
-    var strokeWidthDp: Float = 2.8f
+    var strokeWidthDp: Float = 2.9f
         set(value) {
             field = value
             ringPaint.strokeWidth = dp(value)
-            glowPaint.strokeWidth = dp(value + 2.2f)
+            glowInnerPaint.strokeWidth = dp(value + 2.8f)
+            glowOuterPaint.strokeWidth = dp(value + 6.2f)
             invalidate()
         }
 
@@ -53,40 +54,52 @@ class Switch2FocusRingView @JvmOverloads constructor(
     private val density = context.resources.displayMetrics.density
     private fun dp(v: Float) = v * density
 
+    // Paleta EXATA do CSS web (src/index.css: .sw2-ring / .sw2-game-ring)
     private val gradientColors = intArrayOf(
-        Color.parseColor("#007BFF"),
-        Color.parseColor("#00A3FF"),
-        Color.parseColor("#35E0FF"),
-        Color.parseColor("#A5F3FF"),
-        Color.parseColor("#2CD4FF"),
-        Color.parseColor("#007BFF")
+        Color.parseColor("#45E4FF"),
+        Color.parseColor("#0099FF"),
+        Color.parseColor("#006BFF"),
+        Color.parseColor("#2CD9FF"),
+        Color.parseColor("#B4F5FF"),
+        Color.parseColor("#45E4FF")
     )
+    private val gradientPositions = floatArrayOf(0f, 0.22f, 0.48f, 0.72f, 0.88f, 1f)
 
     private val ringMatrix = Matrix()
     private var ringShader: SweepGradient? = null
 
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val glowOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(5.0f)
-        color = Color.parseColor("#3300A8FF")
+        strokeWidth = dp(9.1f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val glowInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(5.7f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
 
     private val whiteRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(1.25f)
-        color = Color.parseColor("#EBFFFFFF")
+        color = Color.parseColor("#F4FFFFFF")
     }
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(2.8f)
+        strokeWidth = dp(2.9f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
 
     private val boundsRect = RectF()
     private val innerRect = RectF()
 
     private var angleDeg: Float = 0f
-    private var pulsePhase: Float = 0f
+    private var startTimeMs: Long = 0L
     private var animator: ValueAnimator? = null
 
     init {
@@ -96,9 +109,10 @@ class Switch2FocusRingView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
-            ringShader = SweepGradient(w / 2f, h / 2f, gradientColors, null)
+            ringShader = SweepGradient(w / 2f, h / 2f, gradientColors, gradientPositions)
             ringPaint.shader = ringShader
-            glowPaint.shader = ringShader
+            glowInnerPaint.shader = ringShader
+            glowOuterPaint.shader = ringShader
         }
     }
 
@@ -120,13 +134,13 @@ class Switch2FocusRingView @JvmOverloads constructor(
     private fun syncAnimation() {
         if (isAttachedToWindow && visibility == VISIBLE) {
             if (animator == null) {
+                startTimeMs = System.currentTimeMillis()
                 animator = ValueAnimator.ofFloat(0f, 360f).apply {
-                    duration = 2800L
+                    duration = 2500L // Exact match: sw2Spin 2.5s linear infinite
                     repeatCount = ValueAnimator.INFINITE
                     interpolator = LinearInterpolator()
                     addUpdateListener { va ->
                         angleDeg = va.animatedValue as Float
-                        pulsePhase = (angleDeg / 360f) * (Math.PI.toFloat() * 2f)
                         invalidate()
                     }
                     start()
@@ -149,7 +163,7 @@ class Switch2FocusRingView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val strokePx = dp(strokeWidthDp)
-        val glowPad = dp(1.4f)
+        val glowPad = dp(1.8f)
         val inset = glowPad + strokePx / 2f
 
         ringShader?.let { shader ->
@@ -157,8 +171,11 @@ class Switch2FocusRingView @JvmOverloads constructor(
             shader.setLocalMatrix(ringMatrix)
         }
 
-        val pulse = 0.5f + 0.5f * sin(pulsePhase)
-        glowPaint.alpha = (38 + 34 * pulse).toInt()
+        // Exact match: sw2AuraPulse 2.2s ease-in-out infinite
+        val elapsed = (System.currentTimeMillis() - startTimeMs) % 2200L
+        val pulse = 0.5f + 0.5f * sin((elapsed / 2200f) * (Math.PI.toFloat() * 2f))
+        glowOuterPaint.alpha = (22 + 24 * pulse).toInt()
+        glowInnerPaint.alpha = (56 + 44 * pulse).toInt()
 
         boundsRect.set(inset, inset, w - inset, h - inset)
         val radius = if (isCircle) min(boundsRect.width(), boundsRect.height()) / 2f else dp(cornerRadiusDp)
@@ -166,18 +183,20 @@ class Switch2FocusRingView @JvmOverloads constructor(
         if (isCircle) {
             val cx = w / 2f
             val cy = h / 2f
-            canvas.drawCircle(cx, cy, radius, glowPaint)
+            canvas.drawCircle(cx, cy, radius, glowOuterPaint)
+            canvas.drawCircle(cx, cy, radius, glowInnerPaint)
             canvas.drawCircle(cx, cy, radius, ringPaint)
             if (showWhiteInnerRim) {
-                canvas.drawCircle(cx, cy, (radius - strokePx * 0.55f).coerceAtLeast(1f), whiteRimPaint)
+                canvas.drawCircle(cx, cy, (radius - strokePx * 0.56f).coerceAtLeast(1f), whiteRimPaint)
             }
         } else {
-            canvas.drawRoundRect(boundsRect, radius, radius, glowPaint)
+            canvas.drawRoundRect(boundsRect, radius, radius, glowOuterPaint)
+            canvas.drawRoundRect(boundsRect, radius, radius, glowInnerPaint)
             canvas.drawRoundRect(boundsRect, radius, radius, ringPaint)
             if (showWhiteInnerRim) {
-                val rimInset = inset + strokePx * 0.52f
+                val rimInset = inset + strokePx * 0.54f
                 innerRect.set(rimInset, rimInset, w - rimInset, h - rimInset)
-                val rimRadius = (radius - strokePx * 0.45f).coerceAtLeast(2f)
+                val rimRadius = (radius - strokePx * 0.44f).coerceAtLeast(2f)
                 canvas.drawRoundRect(innerRect, rimRadius, rimRadius, whiteRimPaint)
             }
         }

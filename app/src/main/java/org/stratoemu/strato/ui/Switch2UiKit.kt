@@ -350,12 +350,18 @@ object Switch2UiKit {
             }
             val avImg = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                if (headerAvatar.first != null) setImageBitmap(headerAvatar.first)
+                headerAvatar.first?.let {
+                    setImageBitmap(org.stratoemu.strato.utils.ProfileManager.renderAvatarWithShadow(
+                        it,
+                        org.stratoemu.strato.utils.ProfileManager.isAvatarShadowEnabled(context)
+                    ))
+                }
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
             }
+            org.stratoemu.strato.utils.ProfileManager.applyAvatarShadow(context, avCard)
             avCard.addView(avImg)
             header.addView(avCard)
         } else {

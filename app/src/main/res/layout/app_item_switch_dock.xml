@@ -1,29 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/item_click_layout"
-    android:layout_width="178dp"
+    android:layout_width="180dp"
     android:layout_height="wrap_content"
+    android:layout_gravity="center_vertical"
     android:layout_marginHorizontal="4dp"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:paddingTop="24dp"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
     android:paddingBottom="6dp">
 
-    <!-- Título limpo imediatamente ACIMA do card focado (nunca sobrepõe o avatar!) -->
+    <!-- Título limpo imediatamente ACIMA da capa selecionada (nunca cobre a arte!) -->
     <TextView
         android:id="@+id/text_focused_label"
         android:layout_width="260dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="4dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="5dp"
+        android:layout_marginBottom="6dp"
         android:ellipsize="end"
+        android:gravity="bottom|start"
         android:maxLines="1"
         android:textColor="?attr/colorPrimary"
-        android:textSize="13.5sp"
+        android:textSize="14sp"
         android:textStyle="bold"
-        android:visibility="gone"
+        android:visibility="invisible"
         tools:text="Captain Toad: Treasure Tracker"
         tools:visibility="visible" />
 
@@ -32,15 +35,8 @@
         android:layout_width="174dp"
         android:layout_height="174dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="2dp"
         android:clipChildren="false"
         android:clipToPadding="false">
-
-        <org.stratoemu.strato.ui.Switch2FocusRingView
-            android:id="@+id/selection_ring"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="invisible" />
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/item_card"
@@ -64,30 +60,13 @@
                     android:scaleType="centerCrop"
                     tools:src="@drawable/default_icon" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="68dp"
-                    android:layout_gravity="bottom"
-                    android:background="@drawable/bg_game_card_scrim" />
-
+                <!-- Mantidos ocultos para compatibilidade total com LayoutBinding (zero sombra/texto sobre a capa!) -->
                 <TextView
                     android:id="@+id/text_title"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:paddingHorizontal="10dp"
-                    android:paddingBottom="9dp"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="2"
-                    android:shadowRadius="4"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    tools:text="Super Mario 3D World" />
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
 
-                <!-- Mantidos para compatibilidade total com LayoutBinding -->
                 <TextView
                     android:id="@+id/text_version"
                     android:layout_width="0dp"
@@ -101,5 +80,11 @@
                     android:visibility="gone" />
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <org.stratoemu.strato.ui.Switch2FocusRingView
+            android:id="@+id/selection_ring"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="invisible" />
     </FrameLayout>
-</FrameLayout>
+</LinearLayout>

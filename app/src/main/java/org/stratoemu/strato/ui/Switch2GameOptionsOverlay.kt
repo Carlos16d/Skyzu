@@ -56,12 +56,24 @@ object Switch2GameOptionsOverlay {
         val installedVersion = if (tid.isNotBlank()) {
             try { ContentInstaller.getInstalledVersion(context, tid) } catch (_: Exception) { "" }
         } else ""
-        val displayVersion = installedVersion.ifBlank { game.version.orEmpty().ifBlank { "1.0.0" } }
+        val rawGameVer = game.version.orEmpty().trim()
+        val hasEmbeddedUpdateTag = rawGameVer.contains("embutido", ignoreCase = true)
+        val embeddedDlcCount = Regex("""\(\+(\d+)\s*DLC\)""", RegexOption.IGNORE_CASE).find(rawGameVer)
+            ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val cleanRomVersion = rawGameVer
+            .replace(Regex("""\s*\(embutido\)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\(\+\d+\s*DLC\)""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        val displayVersion = installedVersion.ifBlank { cleanRomVersion.ifBlank { "1.0.0" } }
 
         val installedItems = if (tid.isNotBlank()) {
             try { ContentInstaller.listInstalled(context, tid) } catch (_: Exception) { emptyList() }
         } else emptyList()
-        val activeUpdatesDlcs = installedItems.count { it.enabled }
+        val hasSeparateUpdate = installedItems.any { it.isUpdate }
+        val hasEmbeddedUpdate = hasEmbeddedUpdateTag ||
+            (!hasSeparateUpdate && cleanRomVersion.isNotBlank() && cleanRomVersion != "1.0.0" && cleanRomVersion != "1.0")
+        val activeUpdatesDlcs = installedItems.count { it.enabled } +
+            (if (hasEmbeddedUpdate) 1 else 0) + embeddedDlcCount
 
         val modItems = if (tid.isNotBlank()) {
             try { ContentInstaller.listMods(context, tid) } catch (_: Exception) { emptyList() }
@@ -123,6 +135,25 @@ object Switch2GameOptionsOverlay {
             setTextColor(p.muted)
             gravity = Gravity.CENTER
         })
+        if (hasEmbeddedUpdate) {
+            leftCol.addView(TextView(context).apply {
+                text = "Update embutido • v$displayVersion"
+                textSize = 10.8f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#22C55E"))
+                gravity = Gravity.CENTER
+                setPadding(Switch2UiKit.px(context, 8f), Switch2UiKit.px(context, 3f), Switch2UiKit.px(context, 8f), Switch2UiKit.px(context, 3f))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(30, 34, 197, 94))
+                    cornerRadius = Switch2UiKit.px(context, 8f).toFloat()
+                    setStroke(Switch2UiKit.px(context, 1f), Color.argb(90, 34, 197, 94))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = Switch2UiKit.px(context, 7f) }
+            })
+        }
         split.addView(leftCol)
 
         // Coluna direita: Lista limpa estilo Switch 2
@@ -170,7 +201,12 @@ object Switch2GameOptionsOverlay {
             dialog.dismiss()
             callbacks.onOpenCnxTranslations(game)
         }
-        addOption("Updates e DLCs", "$activeUpdatesDlcs ativo(s) ›", p.accent) {
+        val updatesLabel = when {
+            hasEmbeddedUpdate && embeddedDlcCount > 0 -> "Embutido + $embeddedDlcCount DLC ›"
+            hasEmbeddedUpdate -> "Update na ROM ($activeUpdatesDlcs) ›"
+            else -> "$activeUpdatesDlcs ativo(s) ›"
+        }
+        addOption("Updates e DLCs", updatesLabel, if (hasEmbeddedUpdate) Color.parseColor("#22C55E") else p.accent) {
             ConsoleSoundManager.playSelect()
             dialog.dismiss()
             showUpdatesDlcsDialog(context, game, callbacks)
@@ -254,6 +290,65 @@ object Switch2GameOptionsOverlay {
             callbacks.onPickUpdateNsp(game)
         }
 
+        val rawGameVer = game.version.orEmpty().trim()
+        val hasEmbeddedUpdateTag = rawGameVer.contains("embutido", ignoreCase = true)
+        val dlcMatch = Regex("""\(\+(\d+)\s*DLC\)""", RegexOption.IGNORE_CASE).find(rawGameVer)
+        val embeddedDlcCount = dlcMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val cleanRomVersion = rawGameVer
+            .replace(Regex("""\s*\(embutido\)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\(\+\d+\s*DLC\)""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        val hasSeparateUpdate = items.any { it.isUpdate }
+        val hasEmbeddedUpdate = hasEmbeddedUpdateTag ||
+            (!hasSeparateUpdate && cleanRomVersion.isNotBlank() && cleanRomVersion != "1.0.0" && cleanRomVersion != "1.0")
+        var removableStartIdx = 1
+
+        if (hasEmbeddedUpdate) {
+            val embVer = cleanRomVersion.ifBlank { "embutido" }
+            val embBadge = TextView(context).apply {
+                text = "Ativo ✓"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#22C55E"))
+            }
+            val embAct = {
+                Toast.makeText(context, "Este update já está dentro do arquivo da ROM e é aplicado automaticamente.", Toast.LENGTH_SHORT).show()
+                Unit
+            }
+            val (embWrap, embRing, _) = Switch2UiKit.makeRingRow(
+                context,
+                "Update embutido na ROM • v$embVer",
+                "Integrado no arquivo NSP/XCI • Carregado automaticamente",
+                embBadge,
+                embAct,
+                strokeColor = Color.argb(95, 34, 197, 94)
+            )
+            col.addView(embWrap); rings += embRing; actions += embAct
+            removableStartIdx++
+        }
+        if (embeddedDlcCount > 0) {
+            val dlcBadge = TextView(context).apply {
+                text = "Ativo ✓"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#22C55E"))
+            }
+            val dlcAct = {
+                Toast.makeText(context, "$embeddedDlcCount DLC(s) incluída(s) dentro da ROM.", Toast.LENGTH_SHORT).show()
+                Unit
+            }
+            val (dlcWrap, dlcRing, _) = Switch2UiKit.makeRingRow(
+                context,
+                "DLCs embutidas na ROM ($embeddedDlcCount)",
+                "Integradas no arquivo NSP/XCI • Disponíveis no jogo",
+                dlcBadge,
+                dlcAct,
+                strokeColor = Color.argb(95, 34, 197, 94)
+            )
+            col.addView(dlcWrap); rings += dlcRing; actions += dlcAct
+            removableStartIdx++
+        }
+
         items.forEach { it ->
             val tg = Switch2UiKit.Switch2ToggleView(context, it.enabled)
             val kindLabel = if (it.isUpdate) "Update" else "DLC"
@@ -288,8 +383,8 @@ object Switch2GameOptionsOverlay {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { idx = (idx + 1) % actions.size; ConsoleSoundManager.playMove(); refresh(); true }
                 KeyEvent.KEYCODE_DPAD_UP -> { idx = (idx - 1 + actions.size) % actions.size; ConsoleSoundManager.playMove(); refresh(); true }
                 KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (idx > 0) {
-                        val target = items[idx - 1]
+                    if (idx >= removableStartIdx) {
+                        val target = items[idx - removableStartIdx]
                         CoroutineScope(Dispatchers.IO).launch {
                             try { ContentInstaller.removeInstalled(context, target.contentTitleId) } catch (_: Exception) {}
                             withContext(Dispatchers.Main) {
