@@ -28,7 +28,7 @@ namespace {
         return lang;
     }
 
-    skyline::language::ApplicationLanguage ResolveBestTitleLanguage(const skyline::vfs::NACP &nacp, skyline::language::ApplicationLanguage requested) {
+    skyline::language::ApplicationLanguage ResolveBestTitleLanguage(skyline::vfs::NACP &nacp, skyline::language::ApplicationLanguage requested) {
         using skyline::language::ApplicationLanguage;
         auto hasTitle = [&nacp](ApplicationLanguage lang) -> bool {
             auto idx = static_cast<size_t>(lang);
